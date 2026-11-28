@@ -220,8 +220,8 @@ Fairy 会话每次请求都要重发一整套工具 schema（实测这套环境�
 
 社区分享的完整包（引擎、模型、便携 Python 等，具体以网盘内实际内容为准）：
 
-- 链接：[百度网盘 Fairy.zip](https://pan.baidu.com/s/1n7wKJXgemCDAI3-eFStu7g?pwd=zyve)
-- 提取码：`zyve`
+- 链接：[百度网盘 Fairy.zip](https://pan.baidu.com/s/1pYQRZNomPshuwLp3le0PTQ?pwd=r1pj)
+- 提取码：`r1pj`
 
 下载后解压到任意目录，在「设置 → Fairy → 语音引擎目录」里选中解压后的目录并保存即可。仓库本身不托管引擎与模型。
 
@@ -512,8 +512,8 @@ The skin, the boot animation and the pre-recorded greeting need no engine — on
 
 A community-shared bundle (engine, models, portable Python, etc.; check the actual folder contents):
 
-- Link: [Baidu Netdisk — Fairy.zip](https://pan.baidu.com/s/1n7wKJXgemCDAI3-eFStu7g?pwd=zyve)
-- Extraction code: `zyve`
+- Link: [Baidu Netdisk — Fairy.zip](https://pan.baidu.com/s/1pYQRZNomPshuwLp3le0PTQ?pwd=r1pj)
+- Extraction code: `r1pj`
 
 Unzip it anywhere, then pick that folder under *Settings → Fairy → Engine directory* and save. The repository does not host the engine or models.
 
