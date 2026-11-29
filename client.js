@@ -2795,6 +2795,21 @@ body[data-ds-dark-theme] .fz3-veil{
   filter:blur(26px) saturate(1.2) brightness(.99) !important;
   transition:filter .9s ease !important;
 }
+/* ========== 开屏：深色那条 ZZZ Logo 视频一起糊（2026-11-30） ==========
+   主人截图反馈「深色模式下 zzz 的图层在开屏中显示了」。
+   原因不是层叠：video.fz3-videobg 挂在 <body> 首位、z-index:-1，
+   它根本不在 frame 树里 —— 上面那批 .fz3-veil-blur 只点 frame.children，
+   点不到它；而深色 .fz3-screen 只有 rgba(10,16,28,.2) 的 20% 黑，
+   于是 ZZZ Logo 清清楚楚地透在玻璃后面（虚化只作用于界面树，不作用于它）。
+   做法：JS 在 greet 阶段给 body 打 .fz3-greet-on，由 CSS 负责糊 ——
+   视频什么时候被建出来（懒建 + 1s 巡检）都跟得上，不用等 JS 点名。
+   半径比界面的 26px 更大：视频是低频大色块，60px 才彻底糊成一片光晕，
+   40px 还能看出 Logo 的方形边界（1282×821 实拍对比过）。
+   想更狠：不想要这点光就直接 opacity:0；想更糊：80px。 */
+body.fz3-greet-on .fz3-videobg{
+  filter:blur(60px) saturate(1.25) brightness(.98) !important;
+  transition:filter .9s ease !important;
+}
 /* 旧的 backdrop 路线彻底停用，避免支持它的机器上被糊两遍 */
 .fz3-layer[data-phase="greet"]{
   -webkit-backdrop-filter:none !important;
@@ -6016,14 +6031,29 @@ html[data-fz3-theme="light"] [data-conversation-scroll] [class*="_sweep_"] *{
         if (typeof document === 'undefined') return undefined
         const layer = layerRef.current
         if (!layer) return undefined
+        /* 2026-11-30 深色 ZZZ Logo 视频（video.fz3-videobg）不在 frame 树里，
+           下面那批 .fz3-veil-blur 糊不到它，开屏时会原样透在玻璃后面。
+           这里只用 body 上的阶段标记交给 CSS 处理（body.fz3-greet-on .fz3-videobg），
+           不把类名直接点到 video 上 —— 那条视频是懒建的（挂载 +300ms 起、1s 巡检），
+           greet 开始那一刻它可能还不存在，点类名会漏掉它。 */
+        const body = document.body
+        const markGreet = (on) => {
+          if (!body) return
+          try { body.classList.toggle('fz3-greet-on', on) } catch (e) {}
+        }
+        markGreet(phase === 'greet')
+        const unmarkGreet = () => markGreet(false)
         const frame = layer.closest('[class*="_frame"]')
-        if (!frame) return undefined
+        if (!frame || phase !== 'greet') return unmarkGreet
         const targets = Array.from(frame.children).filter(
           (el) => el.nodeType === 1 && !el.contains(layer),
         )
-        if (phase !== 'greet' || targets.length === 0) return undefined
+        if (targets.length === 0) return unmarkGreet
         targets.forEach((el) => el.classList.add('fz3-veil-blur'))
-        return () => targets.forEach((el) => el.classList.remove('fz3-veil-blur'))
+        return () => {
+          targets.forEach((el) => el.classList.remove('fz3-veil-blur'))
+          unmarkGreet()
+        }
       }, [phase])
 
       const busy = voiceState.busy || voiceState.speaking
