@@ -1,3 +1,46 @@
+# 更新说明 · v1.2.2
+
+- 基线：v1.2.1 · 日期：2026-11-30
+- 改动文件：`client.js`、`package.json`、`CHANGELOG.md`
+- 触发：主人先要求「四个角向中间做一个透明到现在样式的过渡」，看过重开后的实机后改成「取消四个角的修改，把开屏问候的背景换成纯透明 + 高斯模糊玻璃」
+
+## 一、开屏：纯透明 + 高斯模糊玻璃
+
+| # | 内容 | 落地 |
+|---|---|---|
+| 1 | 背景层全部置空 | `.fz3-hero` 直接 `display:none` —— 连同它的浅色渐变色块、`filter:blur(30px)` 自模糊、`::after` 的暗角与 `backdrop-filter:blur(12px)` 一起退场；`.fz3-screen` / `.fz3-bg` 的底色本来就是 transparent，至此开屏层没有任何颜色叠加 |
+| 2 | 只剩一层玻璃 | 第一版把模糊挂在 `.fz3-layer[data-phase="greet"]` 的 `backdrop-filter` 上（`blur(26px) saturate(1.35)`）—— 这台机器上它最终没出像素，第 8 条换成了直接糊真实界面树，这里仅作记录 |
+| 3 | 文字随主题改色 | 背景一变透明，浅色主题里原来的白字糊在白玻璃上（对比度约 1.3:1）。浅色主题把开屏文案整体换深：标题 `#12233f`、问候 `#1b2740`、副标题 `rgba(44,74,124,.62)`、SKIP `rgba(40,60,92,.62)`、语音提示 `rgba(150,96,0,.92)`；深色主题保持白字（深色玻璃上仍是原对比度） |
+| 4 | 撤回上一版四角方案 | 删除 `.fz3-frost` 节点与样式、椭圆遮罩（`mask-image`）、右上角 `.fz3-wcglow` 同色柔光，以及为四角配套的 SKIP / 语音提示配色；首帧重采样也回到只作用于 `.fz3-layer` 本身 |
+| 5 | 雾面兜底（重开验证后补） | 主人反馈「毛玻璃和模糊没生效」。`backdrop-filter` 并不保险：祖先链上只要有一层 `filter` / `opacity<1` / `contain:paint` / `isolation`，Chromium 就把取样截断在那一层，blur 静默失效。于是给 `.fz3-screen` 补一层极淡雾面（浅 `rgba(255,255,255,.08)` / 深 `rgba(10,16,28,.2)`）+ `feTurbulence` 生成的磨砂颗粒（overlay 混合，浅 10%、深 7%）：blur 生效时是「模糊 + 微雾」，失效时也仍然是一块磨砂玻璃而不是全透明 |
+| 6 | 排查与结论 | 加过一次临时诊断（收集 `.fz3-layer` 祖先链样式 → `cache/diag.json`，收尾时已连同 host 的 `/fairy-zzz/diag` 一起删除）。实测 Electron 44.7.0 / Chrome 152：祖先链 `shell.overlay → overlayLayer → frame → root → body → html` 上 `filter / opacity / contain / isolation / will-change` 全是默认值，`backdrop-filter` 也确实解析为 `blur(26px) saturate(1.35) brightness(1.02)` —— 模糊一直是生效的。之前「没生效」是因为浅色界面糊开之后仍然一片浅色、没有可辨认的质感；补上雾面与颗粒之后观感才对，主人确认「就是这个效果太好看了」 |
+| 7 | 浅色玻璃单独配色 | 主人接着反馈「深色模式生效了，但是浅色没有」—— 原因很直白：白 8% 叠在白界面上等于没叠，`overlay` 颗粒在浅底也几乎不显形；深色的黑 20% 却压得动深色界面。浅色改成「中心提亮、边缘冷压」的霜面径向渐变（`rgba(255,255,255,.28)` → `rgba(198,214,242,.2)` → `rgba(160,184,226,.3)`）、颗粒换 `multiply` 13%。深色那套一个字没动 |
+| 8 | 模糊改走「真树」 | 主人再反馈「有玻璃了但是没有模糊效果」。诊断已排除样式与层叠：computed `backdrop-filter` 正确、祖先链干净 —— 结论是这台机器的合成路径上 `backdrop-filter` 不出像素（软件光栅化时 Chromium 会忽略它，而 `filter:blur()` 照常工作）。于是 greet 阶段用 JS 找到 `.fz3-layer` 所在的 `[class*="_frame"]`，给除 `overlayLayer`（含本层）之外的兄弟节点加 `.fz3-veil-blur`：`filter:blur(26px) saturate(1.2) brightness(.99)`，直接糊真实界面树；dock 时摘掉，`.9s` 过渡回去。旧的 backdrop 路线停用，避免支持它的机器被糊两遍 |
+
+## 二、NOW LOADING 印章：改到文字下一层
+
+| # | 内容 | 落地 |
+|---|---|---|
+| 9 | 印章沉到正文下面 | 主人要求「now loading 图层位置放在文字层的下一层」。只把 `--fz3-corner-z` 从 `1` 改成 `-1` 不够：负 z-index 的绘制层级相对「最近的堆叠上下文」，而印章原来挂在 body 末尾，负值会掉到 `centerCol` 的白底下面（2026-11-23 已实测「直接消失」）。三件事一起改：① 给聊天列容器（`[class*="_centerCol"]`，退到 `conversation.content` / `conversation-scroll`）加 `.fz3-corner-scope{isolation:isolate}`，只建层叠上下文、不动定位与布局；② 印章挂进该容器、排在第一个子节点之前；③ `--fz3-corner-z:-1`。绘制顺序于是变成「容器背景 → 印章 → 流内正文」，水印位达成。找不到容器时退回 body + `[data-host="body"]{z-index:1}`，每 500ms 的 `place()` 会重新确认挂载点；插件卸载时把 `.fz3-corner-scope` 一并摘掉 |
+
+## 验证
+
+- `node --check client.js`：通过
+- 样式表原样抽出（`EYE_TWEAK_CSS` + 主 CSS，110 835 字符，大括号 734/734 配平），配复刻开屏 DOM，用 headless Chrome 在 1282×821 渲染浅色与深色两套：浅色下背景是模糊后的界面 + 深色文案（对比度足够），深色下是深色玻璃 + 白字；确认开屏层不再有任何底色/暗角残留
+- 未做真实窗口实拍：开屏问候只在主进程重启（`/fairy-zzz/health` 的 `runId` 变化）时播一次，刷新页面不会重播
+
+## 注意
+
+- 生效需要**重开客户端**（不是刷新页面）。重开后第一次开屏就是新样式
+- 模糊半径改 `.fz3-veil-blur` 那条 `blur(26px)`（见第 8 条）：它作用在宿主真实界面树上，没有 backdrop 的 40px 上限，想更狠可以到 40-50px；若哪天 DSH 换了 frame 的类名（`[class*="_frame"]` 匹配不到），模糊会自动降级成「只有霜面」，把选择器换成当时的类名即可
+- 「模糊没生效」的排查结论：不是层叠问题。真实环境里 `.fz3-layer` 的 `backdrop-filter` 解析值正确、祖先链干净，但像素没出来；换成给真实界面树加 `filter:blur()` 之后才真正糊上。
+- 两套玻璃分开调：浅色看 `html[data-fz3-theme="light"] .fz3-screen` 的径向渐变（嫌蓝就减 `rgba(160,184,226,.3)`，嫌不够透就整体降 alpha），颗粒看 `.fz3-screen::after` 的 `opacity`（浅 13% / 深 7%）与 `mix-blend-mode`（浅 `multiply` / 深 `overlay`）；深色若想单独加浓，加 `html[data-fz3-theme="dark"] .fz3-screen` 覆盖即可
+- NOW LOADING 印章的层级：`--fz3-corner-z:-1`（文字下一层），想改回压住正文就设回 `1`；它必须挂进聊天列容器才有意义，找不到容器时会退回 body + `z-index:1`
+- 右上角「— □ ✕」仍是 Electron 的 `titleBarOverlay` 原生绘制（浅色 `#f9fafb` / 深色 `#1b1b1c`，高 40px），网页层改不到它；背景改成白玻璃后它和模糊底子同色系，不再需要单独处理
+- `screenshots/00-greet-start.png` 是旧版（雾面开屏），待下次实拍替换
+
+---
+
 # 更新说明 · v1.2.1
 
 - 基线：v1.2.0 · 日期：2026-11-27

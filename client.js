@@ -2778,16 +2778,29 @@ body[data-ds-dark-theme] .fz3-veil{
 }
 
 
-/* ========== 开屏：模糊挂在最外层 ========== */
-/* 之前挂在 .fz3-veil 上完全没效果 —— 因为 .fz3-screen 有 transition:filter，
-   带 filter 的祖代会截断 backdrop-filter 的取样范围（只模糊祖先内部）。
-   改成挂在 .fz3-layer 上（最外层，fixed + inset:0，覆盖整个窗口），
-   并且只在 greet 阶段生效，dock 之后立刻取消，不影响日常使用。 */
-.fz3-layer[data-phase="greet"]{
-  -webkit-backdrop-filter:blur(3px) saturate(1.02) brightness(1.003) !important;
-  backdrop-filter:blur(3px) saturate(1.02) brightness(1.003) !important;
+/* ========== 开屏：模糊（2026-11-30 第三版：直接糊真树） ==========
+   历史：最早挂在 .fz3-veil 上无效；后来挂到 .fz3-layer 上，一直以为生效，
+   只是被 3px 半径掩盖。这次把背景清空之后主人明确反馈「有玻璃了但是没有模糊」——
+   诊断证明：.fz3-layer 的 computed backdrop-filter 正确、祖先链（shell.overlay →
+   overlayLayer → frame → root → body → html）上 filter/opacity/contain/isolation/
+   will-change 全是默认值。样式没问题，像素没出来 —— 这台机器上 Electron 的
+   backdrop-filter 没真正合成（软件光栅化时 Chromium 会直接忽略 backdrop-filter，
+   而 filter:blur() 在软件路径下照常工作）。
+   所以改成不依赖 backdrop 的做法：开屏期间，由 JS 找到 .fz3-layer 所在的 frame，
+   给它除 overlayLayer 之外的兄弟节点（也就是真正的界面树）打上 .fz3-veil-blur，
+   直接对这些真实元素做 filter:blur()。糊的是真元素，不存在采样不到的问题。
+   dock 时移除类名，filter 按 .9s 过渡回 0（与 .fz3-screen 的淡出同步）。
+   想调半径：改下面那条 26px；想更狠可以到 36px（普通 filter 没有 backdrop 的 40px 限制）。 */
+.fz3-veil-blur{
+  filter:blur(26px) saturate(1.2) brightness(.99) !important;
+  transition:filter .9s ease !important;
 }
-/* 内层保持透明，避免挡住这层模糊 */
+/* 旧的 backdrop 路线彻底停用，避免支持它的机器上被糊两遍 */
+.fz3-layer[data-phase="greet"]{
+  -webkit-backdrop-filter:none !important;
+  backdrop-filter:none !important;
+}
+/* 内层保持透明，避免多出一层无关的 backdrop */
 .fz3-layer[data-phase="greet"] .fz3-screen{
   -webkit-backdrop-filter:none !important;
   backdrop-filter:none !important;
@@ -2798,6 +2811,62 @@ body[data-ds-dark-theme] .fz3-veil{
   backdrop-filter:none !important;
   filter:none !important;
 }
+
+
+/* ========== 开屏：玻璃的「霜面」（2026-11-30 第二版） ==========
+   主人反馈「深色模式生效了，但是浅色没有」。原因很直白：
+     · 深色下玻璃是「黑 20%」，压得动深色界面，一眼看得出是块玻璃；
+     · 浅色下原来是「白 8%」—— 白叠白等于没叠，界面糊开之后依旧一片白，
+       颗粒用 overlay 混合在浅底上也几乎不显形。
+   所以浅色单独一套：中心提亮、越往边越冷、越往边越压一点，
+   配合 multiply 的颗粒，白界面上也能看出「一层霜」。
+   深色那套原样保留（主人说好看，不动）。 */
+.fz3-screen{background:rgba(10,16,28,.2) !important}
+html[data-fz3-theme="light"] .fz3-screen{
+  background:radial-gradient(120% 110% at 50% 42%,rgba(255,255,255,.28) 0%,rgba(198,214,242,.2) 62%,rgba(160,184,226,.3) 100%) !important;
+}
+.fz3-screen::after{
+  content:"" !important;
+  position:absolute !important;
+  inset:0 !important;
+  pointer-events:none !important;
+  opacity:.13 !important;
+  mix-blend-mode:multiply !important;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='160' height='160' filter='url(%23n)'/></svg>") !important;
+  background-size:160px 160px !important;
+  background-repeat:repeat !important;
+}
+/* 颗粒层压在内容之上，SKIP 与「点一下开声音」要抬到它前面 */
+.fz3-screen .fz3-skip2,
+.fz3-screen .fz3-tap{position:absolute;z-index:2}
+/* 深色：黑玻璃用 overlay 白颗粒才显形，浅色反过来 */
+html[data-fz3-theme="dark"] .fz3-screen::after,
+body[data-ds-dark-theme] .fz3-screen::after{opacity:.07 !important;mix-blend-mode:overlay !important}
+
+/* ========== 开屏：纯透明 + 高斯模糊玻璃（2026-11-30 主人要求） ==========
+   上一版把四角做成了渐隐（mask + 右上角同色柔光），主人看过后改主意：
+   「取消四个角的修改，把开屏问候的背景换成纯透明 + 高斯模糊玻璃」。
+   于是这一版只剩「一层玻璃」：
+     · 背景层全部置空 —— .fz3-hero 的浅色渐变色块、它自己的 30px 模糊、
+       ::after 的暗角与 12px 背光、screen/bg 的底色，一律不参与绘制；
+     · 视觉上唯一的东西是 .fz3-layer[data-phase="greet"] 上的 backdrop-filter：
+       整窗高斯模糊，看到的就是「被磨砂的界面」，没有任何颜色叠加；
+     · 半径 26px：Chromium 的全屏 backdrop-filter 超过 ~40px 会渲染异常
+       （注释里的历史实测：80px 直接白屏，36px 是上限附近），26px 留安全余量；
+     · saturate 1.35 + brightness 1.02：玻璃后的颜色更干净，不发灰。
+   文字：背景一旦透明，浅色主题里原来的白字就糊在白玻璃上（对比度约 1.3:1，
+   根本读不了）。所以浅色主题把开屏文案整体换深色，深色主题保持白字。
+   想更糊：把下面那条 26px 调到 32-36px；想要玻璃光泽：给 .fz3-screen
+   加一层 rgba(255,255,255,.05) 的线性高光。 */
+.fz3-hero{display:none !important}
+html[data-fz3-theme="light"] .fz3-copy-kicker{color:rgba(46,72,128,.78)}
+html[data-fz3-theme="light"] .fz3-copy-title-zh{color:rgba(32,62,120,.88)}
+html[data-fz3-theme="light"] .fz3-copy-title{color:#12233f}
+html[data-fz3-theme="light"] .fz3-copy-lines{color:#1b2740}
+html[data-fz3-theme="light"] .fz3-copy-sub{color:rgba(44,74,124,.62)}
+html[data-fz3-theme="light"] .fz3-skip2{color:rgba(40,60,92,.62)}
+html[data-fz3-theme="light"] .fz3-skip2:hover{color:#1c3b6b}
+html[data-fz3-theme="light"] .fz3-copy-sub.fz3-tap{color:rgba(150,96,0,.92)}
 
 
 /* ========== 深色动态背景：ZZZ Logo 循环视频（仅深色） ========== */
@@ -2931,11 +3000,12 @@ body:not([data-ds-dark-theme]) [class*="_centerCol"] [data-conversation-scroll]{
   left:0;
   top:0;
   /* 2026-11-23 历史：一开始取 0（被聊天列底衬盖住一部分）、9001（反过来压住菜单）、
-     900 / 2000（压住菜单但也被主人嫌高）。最终口径是「文本聊天区的上一层」→ 1。 */
-  /* 角落印章的层叠高度。2026-11-23 主人定的口径：「文本聊天区的上一层」——
-     正文那一层是 0（z:auto 的流内内容），印章取 +1，正好压过正文一层，
-     又是整张样式表里最小的正数层级。位置仍由 place() 算，挂载点不动。 */
-  z-index:var(--fz3-corner-z,1);
+     900 / 2000（压住菜单但也被主人嫌高）。当时的口径是「文本聊天区的上一层」→ 1。
+     2026-11-30 主人改口径：「放在文字层的下一层」→ -1，配合把节点挂进聊天列容器内部
+     （见 JS 里的 mountCorner）。负 z-index 的子元素按绘制顺序落在父容器背景之上、
+     流内正文之下，正好是水印位；挂 body 末尾时负值会被 centerCol 白底整片盖掉，
+     所以挂载点必须一起改。 */
+  z-index:var(--fz3-corner-z,-1);
   display:none;
   align-items:center;
   height:var(--fz3-loading-h,48px);
@@ -2943,14 +3013,20 @@ body:not([data-ds-dark-theme]) [class*="_centerCol"] [data-conversation-scroll]{
   opacity:var(--fz3-corner-opacity,.72);
   transition:opacity .35s ease;
 }
+/* 找不到聊天列容器时的退路：挂回 body，用正数层级，至少保证看得见 */
+.fz3-loading.fz3-corner[data-host="body"]{z-index:1}
+/* 印章的宿主容器要自己建层叠上下文，负 z-index 才会被关在它内部、落在它的背景之上。
+   isolation 只影响层叠，不动定位与布局 —— 比 z-index:0 更安全。 */
+.fz3-corner-scope{isolation:isolate}
 /* 2026-11-23 主人第二轮要求：整枚印章右移，贴到输入卡片右上角的内侧
    （上一版是左移 96px）。数值由 JS 读这个变量，place() 每 500ms 重排时都重读，
    改这里就能实时调，不用动 JS。
    0px = 贴输入卡片右缘内缩 12px；正数往左，负数往右（可越过卡片右缘）。 */
 :root{ --fz3-corner-shift:0px; }
-/* 角落印章的层叠高度：文本聊天区那一层（0）+ 1。
-   2026-11-23 主人定的口径，改这一行即可；位置仍由 place() 算。 */
-:root{ --fz3-corner-z:1; }
+/* 角落印章的层叠高度：2026-11-30 主人改成「文字层的下一层」→ -1。
+   前提是节点挂在聊天列容器内部（负 z-index 在 body 上会被 centerCol 白底盖掉）；
+   挂载由 JS 的 mountCorner() 负责，找不到容器时退回 body + z-index:1。 */
+:root{ --fz3-corner-z:-1; }
 /* 2026-11-23 主人要求：**播放时**也用浅一点的颜色状态 —— 原来是 .92，黑字压在浅底上太实，
    动画一跑就抢视线。现在：播放 .72 / 定格 .55，两者都留成变量，改这一行立刻生效。
    想要更淡就把 --fz3-corner-opacity 往下调（.6 以下会开始糊）。 */
@@ -5923,6 +5999,33 @@ html[data-fz3-theme="light"] [data-conversation-scroll] [class*="_sweep_"] *{
         return () => timers.forEach((timer) => window.clearTimeout(timer))
       }, [phase])
 
+      /* 2026-11-30「毛玻璃没生效」的排查结论（诊断代码已撤）：
+         实测 Electron 44.7.0 / Chrome 152 下，.fz3-layer 的祖先链
+         （shell.overlay → overlayLayer → frame → root → body → html）
+         filter / opacity / contain / isolation / will-change 全是默认值，
+         backdrop-filter 也确实解析成 blur(26px) saturate(1.35) ——
+         模糊一直是生效的，「没生效」其实是浅色界面糊开之后仍然一片浅色、
+         没有可辨认的质感。补上 .fz3-screen 的雾面与颗粒后观感才对。
+         想复现那次诊断：临时把 collectLayerDiag 那段加回来即可。 */
+
+      /* 2026-11-30 开屏模糊改走「真树」（见 CSS .fz3-veil-blur 那段）：
+         这台机器上 backdrop-filter 解析正常却不出像素，而 filter:blur() 能出。
+         所以 greet 阶段直接把层所在的 frame 里、除 overlayLayer（含本层）之外的
+         兄弟节点全部打上模糊类，糊的就是真实界面树；dock 时摘掉，按 .9s 过渡回去。 */
+      useEffect(() => {
+        if (typeof document === 'undefined') return undefined
+        const layer = layerRef.current
+        if (!layer) return undefined
+        const frame = layer.closest('[class*="_frame"]')
+        if (!frame) return undefined
+        const targets = Array.from(frame.children).filter(
+          (el) => el.nodeType === 1 && !el.contains(layer),
+        )
+        if (phase !== 'greet' || targets.length === 0) return undefined
+        targets.forEach((el) => el.classList.add('fz3-veil-blur'))
+        return () => targets.forEach((el) => el.classList.remove('fz3-veil-blur'))
+      }, [phase])
+
       const busy = voiceState.busy || voiceState.speaking
 
       return h(
@@ -6887,7 +6990,45 @@ html[data-fz3-theme="light"] [data-conversation-scroll] [class*="_sweep_"] *{
               try { stale[i].remove() } catch (e) {}
             }
           } catch (e) {}
-          document.body.appendChild(box)
+
+          /* 2026-11-30 主人要求：印章放到「文字层的下一层」。
+             只把 z-index 改成负值不够：负 z-index 的绘制层级是相对「最近的堆叠上下文」，
+             聊天列容器本身不建上下文时，印章会跑到它的背景之下（2026-11-23 实测过，
+             挂在 body 末尾时直接消失）。所以两件事一起做：
+               ① 给聊天列容器加 .fz3-corner-scope（isolation:isolate，只建层叠上下文、
+                  不动定位与布局），负 z-index 从此被关在容器内部；
+               ② 印章挂进容器、排在第一个子节点之前 → 绘制顺序：容器背景 → 印章 →
+                  流内正文，正好是「文字下面一层」的水印位。
+             容器优先 [class*="_centerCol"]（会话列，皮肤已把它的 content/scroll 背景设透明），
+             再退到 conversation.content / conversation-scroll；都找不到就退回 body + z-index:1。
+             每 500ms 的 place() 都会重新确认挂载点，React 重渲染后能自己补回去。 */
+          const CORNER_HOSTS = [
+            '[class*="_centerCol"]',
+            '[data-slot="conversation.content"]',
+            '[data-conversation-scroll]',
+          ]
+          const cornerHost = () => {
+            for (const sel of CORNER_HOSTS) {
+              let el = null
+              try { el = document.querySelector(sel) } catch (e) { el = null }
+              if (el && el.getBoundingClientRect().height >= 120) return el
+            }
+            return null
+          }
+          const mountCorner = () => {
+            const host = cornerHost()
+            if (host) {
+              if (!host.classList.contains('fz3-corner-scope')) {
+                host.classList.add('fz3-corner-scope')
+              }
+              if (box.parentElement !== host) host.insertBefore(box, host.firstChild)
+              if (box.dataset.host !== 'inline') box.dataset.host = 'inline'
+              return
+            }
+            if (box.parentElement !== document.body) document.body.appendChild(box)
+            if (box.dataset.host !== 'body') box.dataset.host = 'body'
+          }
+          mountCorner()
 
           /* 2026-11-23 诊断：把印章的层叠实况回报给宿主，`GET /fairy-zzz/stack` 可读。
              主人反馈「置到文字上一层没生效」，而肉眼很难分清是
@@ -7000,6 +7141,8 @@ html[data-fz3-theme="light"] [data-conversation-scroll] [class*="_sweep_"] *{
           const composerHit = () => pickRect(COMPOSER_SELECTORS, true)
           const todoHit = () => pickRect(TODO_SELECTORS, true)
           const place = () => {
+            /* 先把挂载点校一遍（React 重渲染 / 布局切换后可能被挪走或容器换掉） */
+            mountCorner()
             const w = box.offsetWidth || 167
             const h = box.offsetHeight || 48
             const chat = findChat()
@@ -7094,6 +7237,11 @@ html[data-fz3-theme="light"] [data-conversation-scroll] [class*="_sweep_"] *{
               try { window.clearInterval(placeTimer) } catch {}
               try { window.removeEventListener('resize', reposition) } catch {}
               try { video.pause(); box.remove() } catch {}
+              /* 摘掉给聊天列加的层叠上下文作用域，别把宿主留在 isolation 里 */
+              try {
+                const scoped = document.querySelectorAll('.fz3-corner-scope')
+                for (let i = 0; i < scoped.length; i += 1) scoped[i].classList.remove('fz3-corner-scope')
+              } catch {}
             })
           }
         })
