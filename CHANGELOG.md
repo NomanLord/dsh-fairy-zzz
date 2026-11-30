@@ -1,3 +1,29 @@
+# 更新说明 · v1.2.4
+
+- 基线：v1.2.3 · 日期：2026-11-30
+- 改动文件：`index.js`、`tools/fairy-say.ps1`、`package.json`、`CHANGELOG.md`
+- 触发：主人「把语速调整为 1.0」
+
+## 一、默认语速 1.0
+
+| # | 内容 | 落地 |
+|---|---|---|
+| 1 | 默认语速回到 1.0 | `index.js` 的 `TTS_SPEED_DEFAULT` 由 `0.72` 改 `1.0`。0.72 是早先按「上游 1.04 × 0.9 × 0.8」压出来的，听着偏慢 |
+| 2 | 脚本兜底同步 | `tools/fairy-say.ps1` 的 `-Speed` 形参默认值同样改 `1.0`：调用方不传 `-Speed`、插件目录又没有 `voice-speed.txt` 时，不再落回 0.72 |
+| 3 | 临时调速不受影响 | `voice-speed.txt` 优先级不变，每次请求现读，越界仍夹到 0.6–1.4；显式 `-Speed` 依旧最优先 |
+
+## 验证
+
+- `node --check index.js`、`node --check client.js`：通过
+- `node test/tool-sets.test.mjs` 41 项、`node test/voice-narration.test.mjs` 19 项：照旧全过（两套用例都不校验语速默认值）
+- `readSpeed()` 实测：无 `voice-speed.txt` 时返回 `1`；文件写 `1.0` 时仍返回 `1`；写 `0.3` 时被夹到 `0.6`
+
+## 注意
+
+- 已经放着 `voice-speed.txt` 的机器不受影响 —— 那个文件优先，想吃到新默认值就把它删掉
+
+---
+
 # 更新说明 · v1.2.3
 
 - 基线：v1.2.2 · 日期：2026-11-30

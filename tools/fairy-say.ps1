@@ -15,13 +15,13 @@
 # Exit codes: 0 said / handed off, 2 engine unreachable or no audio,
 #             3 nothing to say, 4 timed out waiting for our turn in the queue.
 #
-# Options: -Port 9800  -Speed 0.72  -Chunk 80  -QueueDir <dir>  -TimeoutSec 900  -NoPlay
+# Options: -Port 9800  -Speed 1.0  -Chunk 80  -QueueDir <dir>  -TimeoutSec 900  -NoPlay
 
 param(
   [string]$Text,
   [string]$TextFile,
   [int]$Port = 9800,
-  [double]$Speed = 0.72,
+  [double]$Speed = 1.0,
   [int]$Chunk = 80,
   [string]$QueueDir,
   [int]$TimeoutSec = 900,
@@ -32,7 +32,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 # 2026-11-23 16:40 语速：调用方没显式传 -Speed 时，读插件目录的 voice-speed.txt。
-# 宿主旧版 spawn 时不带 -Speed（一直是脚本默认 0.72），改这一处让 voice-speed.txt
+# 宿主旧版 spawn 时不带 -Speed（一直是脚本默认 1.0），改这一处让 voice-speed.txt
 # 对「自动朗读」也立刻生效，不用重启 DSH。显式 -Speed 仍然优先。
 if (-not $PSBoundParameters.ContainsKey('Speed')) {
   try {

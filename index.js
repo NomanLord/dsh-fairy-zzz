@@ -168,10 +168,10 @@ function syncVoiceHome() {
   TTS_PY = resolvePython(dir)
   TTS_SERVER = join(dir, 'fairy_server.py')
 }
-/* 语速：默认 0.72（上游原值 1.04；0.9 再乘 0.8 得到 0.72）。
+/* 语速：默认 1.0（上游原值 1.04；此前按 0.9×0.8 压到 0.72，v1.2.4 起回到 1.0）。
    临时调整可以在插件目录放一个 voice-speed.txt 写数字，每次请求都会重读，
    改完不必重启宿主；越界值夹到 0.6–1.4。 */
-const TTS_SPEED_DEFAULT = 0.72
+const TTS_SPEED_DEFAULT = 1.0
 const SPEED_HINT = join(HERE, 'voice-speed.txt')
 
 function readSpeed() {
