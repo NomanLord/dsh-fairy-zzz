@@ -69,6 +69,126 @@ window.__ModuleLoader__.load({
     }
     const onHeroPage = () => heroRect() !== null
 
+    /* ————— 眼徽固定落点：会话区右上方空白处（2026-12-28） —————
+       默认、复位、每轮结束都落在这里；右栏展开时让到右栏左缘，避免压住右栏。
+       落位前用命中测试确认没有压到文字或控件，压到就沿右上方附近挪到最近空位。
+       命中测试只读 DOM：跳过 Fairy 自己的浮层，在徽盘内采样 7×7 点取最上层宿主
+       元素，再按这些元素内文字节点的真实行盒判断遮挡；空白边距不会被误判。 */
+    const DOCK_RIGHT_INSET = 42
+    const DOCK_TOP_INSET = 36
+    const DOCK_SAFE_PAD = 6
+
+    const rectsHit = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
+
+    const hostElementAt = (x, y) => {
+      if (typeof document === 'undefined' || typeof document.elementsFromPoint !== 'function') return null
+      const stack = document.elementsFromPoint(x, y)
+      for (let i = 0; i < stack.length; i += 1) {
+        const el = stack[i]
+        if (el.closest && el.closest('.fz3-layer')) continue
+        return el
+      }
+      return null
+    }
+
+    const elementBlocksDock = (el, hit) => {
+      if (!el || el === document.body || el === document.documentElement) return false
+      const control = el.closest('button, a, input, textarea, select, summary, label, img, canvas, video, svg, [role="button"], [role="link"], [role="tab"], [role="switch"], [role="checkbox"], [role="textbox"], [contenteditable="true"]')
+      if (control && !control.closest('.fz3-layer')) {
+        const cr = control.getBoundingClientRect()
+        if (cr.width > 0 && cr.height > 0 && rectsHit(hit, cr)) return true
+      }
+      if (el.closest('[aria-hidden="true"], script, style, noscript')) return false
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+      let node = walker.nextNode()
+      while (node !== null) {
+        const text = node.nodeValue
+        const parent = node.parentElement
+        if (text && text.trim() && parent && !parent.closest('[aria-hidden="true"], script, style, noscript')) {
+          const range = document.createRange()
+          range.selectNodeContents(node)
+          const rects = range.getClientRects()
+          for (let i = 0; i < rects.length; i += 1) {
+            const r = rects[i]
+            if (r.width > 0.5 && r.height > 0.5 && rectsHit(hit, r)) return true
+          }
+        }
+        node = walker.nextNode()
+      }
+      return false
+    }
+
+    const dockHitsContent = (cx, cy, size) => {
+      if (typeof document === 'undefined' || typeof document.elementsFromPoint !== 'function') return false
+      const half = size / 2 + DOCK_SAFE_PAD
+      const hit = { left: cx - half, right: cx + half, top: cy - half, bottom: cy + half }
+      const roots = []
+      for (let i = 0; i < 7; i += 1) {
+        for (let j = 0; j < 7; j += 1) {
+          const x = hit.left + (hit.right - hit.left) * ((i + 0.5) / 7)
+          const y = hit.top + (hit.bottom - hit.top) * ((j + 0.5) / 7)
+          const el = hostElementAt(x, y)
+          if (el && roots.indexOf(el) < 0) roots.push(el)
+        }
+      }
+      /* 只要最外层命中元素：它的文字遍历已经包含子元素，避免重复扫同一片正文 */
+      const tops = roots.filter((el) => !roots.some((other) => other !== el && other.contains(el)))
+      for (let i = 0; i < tops.length; i += 1) {
+        if (elementBlocksDock(tops[i], hit)) return true
+      }
+      return false
+    }
+
+    const readDockSize = () => {
+      if (typeof document === 'undefined') return 64
+      const value = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fz3-dock-size'))
+      return Number.isFinite(value) && value > 0 ? value : 64
+    }
+
+    /* 在目标附近找一个不压文字的落位：先试原点，再沿同一竖列上下挪，然后往左、
+       右缘其它高度、底角找。只测试真实宿主内容，Fairy 自己的层不参与遮挡。 */
+    const clearDockNear = (px, py, size) => {
+      const half = size / 2
+      const edge = 6
+      const minX = half + edge
+      const maxX = window.innerWidth - half - edge
+      const minY = half + edge
+      const maxY = window.innerHeight - half - edge
+      if (maxX < minX || maxY < minY) return null
+      const seen = new Set()
+      const list = []
+      const add = (x, y) => {
+        const nx = Math.round(Math.min(Math.max(x, minX), maxX))
+        const ny = Math.round(Math.min(Math.max(y, minY), maxY))
+        const key = nx + ',' + ny
+        if (seen.has(key)) return
+        seen.add(key)
+        list.push({ x: nx, y: ny })
+      }
+      add(px, py)
+      const step = Math.max(28, Math.round(size * 0.62))
+      for (let k = 1; k <= 6; k += 1) {
+        add(px, py + step * k)
+        add(px, py - step * k)
+      }
+      for (let k = 1; k <= 4; k += 1) {
+        add(px - step * k, py)
+        add(px - step * k, py + step)
+      }
+      const ys = [0.52, 0.36, 0.68, 0.24, 0.8, 0.14, 0.9]
+      for (let i = 0; i < ys.length; i += 1) add(px, window.innerHeight * ys[i])
+      for (let i = 0; i < ys.length; i += 1) {
+        add(window.innerWidth - half - DOCK_RIGHT_INSET, window.innerHeight * ys[i])
+        add(half + DOCK_RIGHT_INSET, window.innerHeight * ys[i])
+      }
+      add(maxX, maxY)
+      add(minX, maxY)
+      for (let i = 0; i < list.length; i += 1) {
+        if (!dockHitsContent(list[i].x, list[i].y, size)) return list[i]
+      }
+      return null
+    }
+
     /* Fairy 眼睛：Apache-2.0，改编自 Fairy-DSH（见 NOTICE-fairy-dsh.md） */
     const FAIRY_EYE_SVG = `<!-- SPDX-License-Identifier: Apache-2.0 Adapted from Fairy-DSH, Copyright 2026 Chengzhibense. Source commit d639887a386b0de6fef2e61c97dc268631854591: mascot-geometry.js / mascot-eye-svg.js (see ../NOTICE). MODIFIED for pi-fairy-animation: standalone SVG, padded canvas, named offline animation anchors, white outer halo in both themes, separate contrast edge; browser effects, states, scanlines and glitch clones removed. Generated PNGs and vector previews inherit this attribution; see ../NOTICE. --> <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="-1 -1 162 162"> <defs> <linearGradient id="outer-gradient" x1=".2" y1="0" x2=".8" y2="1"> <stop stop-color="#3145d6"/> <stop offset=".54" stop-color="#2233b2"/> <stop offset="1" stop-color="#2b3cbc"/> </linearGradient> <!-- One static radial field replaces separate halo strokes, avoiding alpha seams. --> <radialGradient id="sclera-halo-gradient" gradientUnits="userSpaceOnUse" cx="80" cy="80" r="56" color-interpolation="linearRGB"> <stop offset=".82" stop-color="#ffffff" stop-opacity="0"/> <stop offset=".864" stop-color="#ffffff" stop-opacity=".22"/> <stop offset=".875" stop-color="#ffffff" stop-opacity=".28"/> <stop offset=".89" stop-color="#ffffff" stop-opacity=".19"/> <stop offset=".91" stop-color="#ffffff" stop-opacity=".11"/> <stop offset=".94" stop-color="#ffffff" stop-opacity=".07"/> <stop offset=".96" stop-color="#ffffff" stop-opacity=".035"/> <stop offset="1" stop-color="#ffffff" stop-opacity="0"/> </radialGradient> <radialGradient id="outer-halo-gradient" gradientUnits="userSpaceOnUse" cx="80" cy="80" r="79" color-interpolation="linearRGB"> <stop offset=".80" stop-color="#ffffff" stop-opacity="0"/> <stop offset=".84" stop-color="#ffffff" stop-opacity=".10"/> <stop offset=".868" stop-color="#ffffff" stop-opacity=".28"/> <stop offset=".90" stop-color="#ffffff" stop-opacity=".18"/> <stop offset=".95" stop-color="#ffffff" stop-opacity=".06"/> <stop offset=".99" stop-color="#ffffff" stop-opacity=".02"/> <stop offset="1" stop-color="#ffffff" stop-opacity="0"/> </radialGradient> <radialGradient id="highlight-halo-gradient" gradientUnits="userSpaceOnUse" cx="98" cy="100.5" r="18" color-interpolation="linearRGB"> <stop offset=".53" stop-color="#f5f8fd" stop-opacity="0"/> <stop offset=".56" stop-color="#f5f8fd" stop-opacity=".16"/> <stop offset=".611" stop-color="#f5f8fd" stop-opacity=".43"/> <stop offset=".72" stop-color="#f5f8fd" stop-opacity=".19"/> <stop offset=".77" stop-color="#f5f8fd" stop-opacity=".12"/> <stop offset=".83" stop-color="#f5f8fd" stop-opacity=".055"/> <stop offset=".89" stop-color="#f5f8fd" stop-opacity=".02"/> <stop offset=".96" stop-color="#f5f8fd" stop-opacity=".004"/> <stop offset="1" stop-color="#f5f8fd" stop-opacity="0"/> </radialGradient> <clipPath id="fz3-lid-cover-clip"><circle cx="80" cy="80" r="56"/></clipPath> </defs> <!-- 79-unit halo within an 81-unit half-canvas: padding with near-original apparent disc size. --> <g id="fairy"> <circle id="outer-halo" cx="80" cy="80" r="79" fill="url(#outer-halo-gradient)"/> <!-- Only this supporting edge changes with theme; white rim and halo stay white. --> <circle id="contrast-edge" cx="80" cy="80" r="68" fill="none" stroke="#dceaff" stroke-width="1.8"/> <circle id="outer-disc" cx="80" cy="80" r="68" fill="url(#outer-gradient)" stroke="#f2fbff" stroke-width="1.2"/> <g id="corners" transform="rotate(0 80 80)" fill="#1f2573"> <circle cx="80" cy="80" r="51.75"/> <rect x="37" y="37" width="86" height="86" rx="2" transform="rotate(3 80 80)"/> </g> <g id="eye-anatomy"><g id="sclera" transform="translate(80 80) scale(1) translate(-80 -80)"> <circle cx="80" cy="80" r="48" fill="#eef0f5"/> <circle id="sclera-halo" cx="80" cy="80" r="56" fill="url(#sclera-halo-gradient)"/> <circle cx="80" cy="80" r="48" fill="none" stroke="#ffffff" stroke-width=".8" stroke-opacity=".16"/> </g> <g id="iris-outer" transform="translate(80 80) scale(1) translate(-80 -80)"> <circle cx="80" cy="80" r="33" fill="#9daee0"/> </g> <g id="iris-blue" transform="translate(80 80) scale(1) translate(-80 -80)"> <circle cx="80" cy="80" r="24.15" fill="#eef0f5"/> <circle cx="80" cy="80" r="23.5" fill="#2f74c9"/> </g> <g id="pupil" transform="translate(80 80) scale(1) translate(-80 -80)"> <circle cx="80" cy="80" r="16.6" fill="none" stroke="#f5f8fd" stroke-width=".1"/> <circle cx="80" cy="80" r="16" fill="#2e2f78"/> </g> <!-- Same phase as blue iris, but painted last (above pupil), as in upstream. --> <g id="highlight" transform="translate(80 80) scale(1) translate(-80 -80)"> <circle id="highlight-halo" cx="98" cy="100.5" r="18" fill="url(#highlight-halo-gradient)"/> <circle id="catchlight-lower-right" cx="98" cy="100.5" r="11" fill="#f5f8fd"/> </g> </g> <g id="fz3-lid-cover" clip-path="url(#fz3-lid-cover-clip)"><path class="fz3-lid-shape" d="M20 60 Q80 90 140 60 V-40 H20 Z" fill="#1f2573"/></g> </g> </svg> `
 
@@ -1030,9 +1150,9 @@ window.__ModuleLoader__.load({
   --fz3-mute:#9aa4d6;
   --fz3-line:rgba(110,130,255,.2);
   --fz3-font:"SDK_SC_Web","SDK_TW_Web","SDK_JP_Web","Microsoft YaHei UI",system-ui,sans-serif;
-  /* 默认停靠会话区左缘中部（旧位置，主人要求保留）；量不到会话区才退回 25vw / 52vh */
-  --fz3-dock-x:25vw;
-  --fz3-dock-y:52vh;
+  /* 默认停靠会话区右上方（2026-12-28 主人指定）；首帧兜底，JS 量到真实内容区后覆盖 */
+  --fz3-dock-x:calc(100vw - 42px - var(--fz3-dock-size) / 2);
+  --fz3-dock-y:calc(74px + var(--fz3-dock-size) / 2);
   --fz3-dock-size:64px;
   /* 自适应：问候页的眼睛直径 / 眼睛中心高度 / 眼睛到文案的间距，全部随视口缩放 */
   --fz3-eye:clamp(132px,min(32vmin,34vh),330px);
@@ -1290,23 +1410,27 @@ body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opa
 .fz3-bubble-k,.fz3-bubble-v{text-align:center!important}
 .fz3-bubble-sub{text-align:center!important}
 
-/* 朗读摘要气泡：贴在眼徽右边，一段一段换 */
+/* 朗读摘要气泡：贴在眼徽左边，一段一段换。
+   2026-12-28 眼徽默认移到会话区右上方后改为向左展开：
+   left 定在「眼徽左缘 − 14px」，再用 translateX(-100%) 把整颗气泡收回去，
+   这样气泡的右缘始终跟着眼徽左缘走，不依赖 100vw / 滚动条宽度。 */
 .fz3-say{
   position:fixed;z-index:9003;
-  left:calc(var(--fz3-dock-x) + var(--fz3-dock-size) / 2 + 14px);
-  top:var(--fz3-dock-y);transform:translateY(-50%);
+  left:calc(var(--fz3-dock-x) - var(--fz3-dock-size) / 2 - 14px);
+  top:var(--fz3-dock-y);transform:translate(-100%,-50%);
   max-width:240px;padding:9px 13px;border-radius:14px;
   background:#000;border:1px solid rgba(255,255,255,.16);
   box-shadow:0 12px 30px rgba(0,0,0,.55);
   color:#fff;font-family:"SDK_JP_Web",var(--fz3-font);font-weight:700;
   font-size:12.5px;line-height:1.5;pointer-events:none;
-  animation:fz3-bubble-in .18s ease-out;
+  animation:fz3-say-in .18s ease-out;
 }
 .fz3-say::before{
-  content:"";position:absolute;left:-5px;top:50%;width:10px;height:10px;margin-top:-5px;
+  content:"";position:absolute;right:-5px;left:auto;top:50%;width:10px;height:10px;margin-top:-5px;
   transform:rotate(45deg);background:#000;
-  border-left:1px solid rgba(255,255,255,.16);border-bottom:1px solid rgba(255,255,255,.16);
+  border-right:1px solid rgba(255,255,255,.16);border-top:1px solid rgba(255,255,255,.16);
 }
+@keyframes fz3-say-in{from{opacity:0;transform:translate(-100%,-50%) translateX(6px)}to{opacity:1;transform:translate(-100%,-50%)}}
 /* 描边（5px / #595959）：颜色取自用户给的色块截图（86×28 全幅实测 #595959）。
    加粗到 5px 后两处几何必须跟着改，否则会看出毛病：
    1) 尾巴是 10×10 的 content-box，边框在外扩会让它变成 15×15，
@@ -1328,9 +1452,9 @@ body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opa
 .fz3-say{border:var(--fz3-edge-w) solid var(--fz3-edge)!important}
 .fz3-say::before{
   box-sizing:border-box;
-  width:16px;height:16px;left:-8px;margin-top:-8px;
-  border-left:var(--fz3-edge-w) solid var(--fz3-edge)!important;
-  border-bottom:var(--fz3-edge-w) solid var(--fz3-edge)!important;
+  width:16px;height:16px;right:-8px;left:auto;margin-top:-8px;
+  border-right:var(--fz3-edge-w) solid var(--fz3-edge)!important;
+  border-top:var(--fz3-edge-w) solid var(--fz3-edge)!important;
 }
 /* —— 应用 UI 的两处也套用同一套描边（与气泡同色同粗）——
    1) 侧栏「新会话」按钮：原样式为 height:38px + padding:8px 12px + border:0.5px
@@ -1660,6 +1784,10 @@ html[data-fz3-theme="light"] .fz3-set-toolmini{color:#48566f;border-color:rgba(7
      · 显示与否跟设置页「学习代办」那一行的开关走（键名 fairy.zzz.todo-show）。
    行高、内边距与设置页的 .fz3-set-row 保持同一节奏，换深浅色只走 html[data-fz3-theme]。 */
 .fz3-td-root{flex:none;width:100%;min-width:0;margin-top:0;--fz3-td-radius:25px}
+/* DSH Desktop Next 会把 sidebar.footer.action 槽包成 max-height:min(40vh,240px) + overflow:auto 的网格，
+   只适合矮按钮；学习代办展开后连表头都超过 240px，会被这层槽容器裁掉下半截、表头也点不到。
+   抽屉打开时只放开这一层的高度与裁剪，让卡片按自身 max-height 完整展开；收起后仍按宿主脚部网格排布。 */
+body [data-slot="sidebar.footer.action"]:has(.fz3-td-root .fz3-td-panel){max-height:none!important;overflow:visible!important}
 .fz3-td-block{box-sizing:border-box;width:100%;overflow:hidden;border:var(--fz3-edge-w,0.5px) solid var(--fz3-edge,rgba(130,160,210,.3));border-radius:var(--fz3-td-radius);background:transparent;color:var(--dsw-alias-label-primary,#e2ecfa);font-family:var(--fz3-font)}
 /* 侧栏右缘那条竖线是宿主的拖拽把手（[class*="_handle"]）：只去掉可见的线，拖拽照旧 */
 [class*="_handle"]{opacity:0!important}
@@ -2967,8 +3095,8 @@ body:not([data-ds-dark-theme]) .fz3-say{
 html[data-fz3-theme="light"] .fz3-say::before,
 body:not([data-ds-dark-theme]) .fz3-say::before{
   background:#ffffff !important;
-  border-left-color:#cfd4dd !important;
-  border-bottom-color:#cfd4dd !important;
+  border-right-color:#cfd4dd !important;
+  border-top-color:#cfd4dd !important;
 }
 
 /* —— 浅色：内容列铺近白底 ——
@@ -3359,6 +3487,138 @@ html[data-fz3-theme="light"] [data-conversation-scroll] [class*="_sweep_"],
 html[data-fz3-theme="light"] [data-conversation-scroll] [class*="_sweep_"] *{
   color:rgba(255,255,255,.45) !important;
   -webkit-text-fill-color:currentColor !important;
+}
+
+/* ============================================================
+   宿主按钮统一套用皮肤配色（2026-12-28）
+   ------------------------------------------------------------
+   问题：宿主 Button / Switch 走 --dsw-alias-* 令牌，而皮肤末尾
+   chat-tone 的 "button, button * { color: var(--ct-key)!important }"
+   会把主按钮的前景刷成正文色 —— 浅色下就成了「蓝底深色字」；
+   同时皮肤此前只给侧栏 / 设置弹层换过色，插件页里的「添加插件」
+   「刷新」「停用插件」「重新检查」等仍是宿主原始蓝/白外观。
+   做法：只认宿主基础组件的类名前缀（Button = O0EOaW_，Switch =
+   PoE2lq_），用皮肤自己的配色重刷四种形态：
+     · primary  浅色 #7fa6ff→#4fd2ee、深色 #8fb4ff→#57e8ff，深色字；
+     · outline  浅色 / 深色玻璃底 + 皮肤蓝青描边（保留 danger 语义红）；
+     · ghost    hover / active 用皮肤色淡底；
+     · switch   轨道与滑块同 .fz3-set-switch 的深浅两套。
+   深色设置弹层保持主人 2026-11-22 指定的中性灰，不做覆盖。
+   宿主升级若换了哈希前缀，只需同步改下面两个前缀常量。
+   ============================================================ */
+html[data-fz3-theme="light"]{
+  --fz3-ui-primary-bg:linear-gradient(135deg,#7fa6ff 0%,#4fd2ee 100%);
+  --fz3-ui-primary-bg-hover:linear-gradient(135deg,#6d98ff 0%,#43c8e9 100%);
+  --fz3-ui-primary-fg:#08132a;
+  --fz3-ui-primary-shadow:0 6px 16px -8px rgba(47,98,224,.55),inset 0 1px 0 rgba(255,255,255,.42);
+  --fz3-ui-outline-bg:rgba(70,140,255,.1);
+  --fz3-ui-outline-bg-hover:rgba(70,140,255,.18);
+  --fz3-ui-outline-line:rgba(70,140,255,.38);
+  --fz3-ui-outline-line-hover:rgba(70,140,255,.58);
+  --fz3-ui-outline-shadow:0 4px 14px -10px rgba(40,70,150,.35);
+  --fz3-ui-ghost-bg-hover:rgba(70,140,255,.1);
+  --fz3-ui-ghost-bg-active:rgba(70,140,255,.16);
+  --fz3-ui-switch-off:rgba(130,160,200,.3);
+  --fz3-ui-switch-off-line:rgba(90,120,180,.42);
+  --fz3-ui-switch-thumb:#ffffff;
+  --fz3-ui-switch-thumb-on:#ffffff;
+  --fz3-ui-switch-on-line:rgba(120,190,255,.65);
+  --fz3-ui-danger-fg:#b81f3f;
+  --dsw-focus-ring-color:#2f62e0 !important;
+}
+html[data-fz3-theme="dark"]{
+  --fz3-ui-primary-bg:linear-gradient(135deg,#8fb4ff 0%,#57e8ff 100%);
+  --fz3-ui-primary-bg-hover:linear-gradient(135deg,#a3c3ff 0%,#6ef0ff 100%);
+  --fz3-ui-primary-fg:#04121f;
+  --fz3-ui-primary-shadow:0 0 18px -6px rgba(87,232,255,.5),inset 0 1px 0 rgba(255,255,255,.32);
+  --fz3-ui-outline-bg:rgba(87,232,255,.12);
+  --fz3-ui-outline-bg-hover:rgba(87,232,255,.22);
+  --fz3-ui-outline-line:rgba(110,200,255,.32);
+  --fz3-ui-outline-line-hover:rgba(120,225,255,.6);
+  --fz3-ui-outline-shadow:0 0 18px -12px rgba(87,232,255,.45);
+  --fz3-ui-ghost-bg-hover:rgba(87,232,255,.1);
+  --fz3-ui-ghost-bg-active:rgba(87,232,255,.18);
+  --fz3-ui-switch-off:rgba(120,150,200,.18);
+  --fz3-ui-switch-off-line:rgba(140,170,220,.3);
+  --fz3-ui-switch-thumb:#cfdcee;
+  --fz3-ui-switch-thumb-on:#04121f;
+  --fz3-ui-switch-on-line:rgba(120,225,255,.6);
+  --fz3-ui-danger-fg:#ff7d93;
+  --dsw-focus-ring-color:#57e8ff !important;
+}
+/* —— Button：主按钮（实心渐变 + 深色字）—— */
+html[data-fz3-theme] body button[class*="O0EOaW_"][class*="_primary"]:not(html[data-fz3-theme="dark"] [data-shortcut-modal="settings"] *){
+  background:var(--fz3-ui-primary-bg)!important;
+  background-image:var(--fz3-ui-primary-bg)!important;
+  color:var(--fz3-ui-primary-fg)!important;
+  -webkit-text-fill-color:currentColor!important;
+  box-shadow:var(--fz3-ui-primary-shadow)!important;
+  text-shadow:none!important;
+  filter:none!important;
+}
+html[data-fz3-theme] body button[class*="O0EOaW_"][class*="_primary"]:not(html[data-fz3-theme="dark"] [data-shortcut-modal="settings"] *) *{
+  color:var(--fz3-ui-primary-fg)!important;
+  -webkit-text-fill-color:currentColor!important;
+  text-shadow:none!important;
+}
+html[data-fz3-theme] body button[class*="O0EOaW_"][class*="_primary"]:not(html[data-fz3-theme="dark"] [data-shortcut-modal="settings"] *):not(:disabled):hover{
+  background:var(--fz3-ui-primary-bg-hover)!important;
+  background-image:var(--fz3-ui-primary-bg-hover)!important;
+  color:var(--fz3-ui-primary-fg)!important;
+}
+/* 「添加插件」右侧的下拉分体按钮：分隔线跟着深色字走，别留下白色细线 */
+html[data-fz3-theme="light"] body button[class*="O0EOaW_"][class*="_primary"][class*="_addMore"]{
+  border-left-color:rgba(8,19,42,.35)!important;
+}
+html[data-fz3-theme="dark"] body button[class*="O0EOaW_"][class*="_primary"][class*="_addMore"]:not([data-shortcut-modal="settings"] *){
+  border-left-color:rgba(4,18,31,.4)!important;
+}
+
+/* —— Button：描边按钮（浅色 / 深色玻璃，保留 danger 等语义描边）—— */
+html[data-fz3-theme] body button[class*="O0EOaW_"][class*="_outline"]:not(html[data-fz3-theme="dark"] [data-shortcut-modal="settings"] *){
+  background:var(--fz3-ui-outline-bg)!important;
+  box-shadow:inset 0 0 0 1px var(--dsh-button-outline-color,var(--fz3-ui-outline-line)),var(--fz3-ui-outline-shadow)!important;
+  border-color:transparent!important;
+}
+html[data-fz3-theme] body button[class*="O0EOaW_"][class*="_outline"]:not(html[data-fz3-theme="dark"] [data-shortcut-modal="settings"] *):not(:disabled):hover{
+  background:var(--fz3-ui-outline-bg-hover)!important;
+  box-shadow:inset 0 0 0 1px var(--dsh-button-outline-color,var(--fz3-ui-outline-line-hover)),var(--fz3-ui-outline-shadow)!important;
+}
+html[data-fz3-theme] body button[class*="O0EOaW_"][class*="_outline"]:is([class*="_danger"],[class*="_deleteConfirm"]){
+  --fz3-ui-outline-bg:color-mix(in srgb,var(--dsw-alias-state-error-primary) 8%,transparent);
+  --fz3-ui-outline-bg-hover:color-mix(in srgb,var(--dsw-alias-state-error-primary) 15%,transparent);
+  --fz3-ui-outline-shadow:none;
+  color:var(--fz3-ui-danger-fg)!important;
+  -webkit-text-fill-color:currentColor!important;
+}
+html[data-fz3-theme] body button[class*="O0EOaW_"][class*="_outline"]:is([class*="_danger"],[class*="_deleteConfirm"]) *{
+  color:var(--fz3-ui-danger-fg)!important;
+  -webkit-text-fill-color:currentColor!important;
+}
+
+/* —— Button：幽灵按钮（只换 hover / active 底色，文字与语义图标留给宿主）—— */
+html[data-fz3-theme] body button[class*="O0EOaW_"][class*="_ghost"]:not(html[data-fz3-theme="dark"] [data-shortcut-modal="settings"] *):not(:disabled):hover{
+  background:var(--fz3-ui-ghost-bg-hover)!important;
+}
+html[data-fz3-theme] body button[class*="O0EOaW_"][class*="_ghost"]:not(html[data-fz3-theme="dark"] [data-shortcut-modal="settings"] *):not(:disabled):active{
+  background:var(--fz3-ui-ghost-bg-active)!important;
+}
+
+/* —— Switch：轨道与滑块跟皮肤自己的 .fz3-set-switch 同一套深浅配色 —— */
+html[data-fz3-theme] body button[class*="PoE2lq_"][class*="_switch"]:not(html[data-fz3-theme="dark"] [data-shortcut-modal="settings"] *){
+  background:var(--fz3-ui-switch-off)!important;
+  box-shadow:inset 0 0 0 1px var(--fz3-ui-switch-off-line)!important;
+}
+html[data-fz3-theme] body button[class*="PoE2lq_"][class*="_switch"][aria-checked="true"]:not(html[data-fz3-theme="dark"] [data-shortcut-modal="settings"] *){
+  background:var(--fz3-ui-primary-bg)!important;
+  background-image:var(--fz3-ui-primary-bg)!important;
+  box-shadow:inset 0 0 0 1px var(--fz3-ui-switch-on-line),var(--fz3-ui-primary-shadow)!important;
+}
+html[data-fz3-theme] body button[class*="PoE2lq_"][class*="_switch"]:not(html[data-fz3-theme="dark"] [data-shortcut-modal="settings"] *) [class*="PoE2lq_"][class*="_thumb"]{
+  background:var(--fz3-ui-switch-thumb)!important;
+}
+html[data-fz3-theme] body button[class*="PoE2lq_"][class*="_switch"][aria-checked="true"]:not(html[data-fz3-theme="dark"] [data-shortcut-modal="settings"] *) [class*="PoE2lq_"][class*="_thumb"]{
+  background:var(--fz3-ui-switch-thumb-on)!important;
 }
 
 `
@@ -4506,8 +4766,8 @@ html[data-fz3-theme="light"] [data-conversation-scroll] [class*="_sweep_"] *{
               'div',
               { className: 'fz3-set-desc' },
               dragPref
-                ? '已开启：按住会话区左缘的眼标，拖到屏幕任意位置，位置会被记住'
-                : '已锁定：眼标固定在会话区左缘中部',
+                ? '已开启：按住右上方的眼标，拖到屏幕任意位置，位置会被记住；松手压到文字会自动挪开'
+                : '已锁定：眼标固定在会话区右上方',
             ),
           ),
           h('button', {
@@ -4530,7 +4790,7 @@ html[data-fz3-theme="light"] [data-conversation-scroll] [class*="_sweep_"] *{
               { className: 'fz3-set-desc' },
               eyeHidden
                 ? '已隐藏：眼徽和用量气泡都不再出现，随时能在这里重新打开'
-                : '停在会话区左缘，可以拖着走，也可以随时隐藏',
+                : '停在会话区右上方，可以拖着走，也可以随时隐藏',
             ),
           ),
           h('button', {
@@ -4705,7 +4965,7 @@ html[data-fz3-theme="light"] [data-conversation-scroll] [class*="_sweep_"] *{
           h('button', { type: 'button', className: 'fz3-set-btn', onClick: testVoice, disabled: busy }, '测试语音'),
           h('button', { type: 'button', className: 'fz3-set-btn is-ghost', onClick: stopSpeech, disabled: !busy }, '停止'),
         ),
-        h('div', { className: 'fz3-set-note' }, 'Fairy 皮肤 · 待机随机眨眼与花屏、思考态眼睑呼吸，开关都在这里；对话区左缘的眼标可以拖动（开关见上），只作状态指示，不弹出面板。'),
+        h('div', { className: 'fz3-set-note' }, 'Fairy 皮肤 · 待机随机眨眼与花屏、思考态眼睑呼吸，开关都在这里；对话区右上方的眼标可以拖动（开关见上），只作状态指示，不弹出面板。'),
       )
     }
 
@@ -5308,80 +5568,15 @@ html[data-fz3-theme="light"] [data-conversation-scroll] [class*="_sweep_"] *{
         return () => clearInterval(timer)
       }, [])
       useEffect(() => {
-        /* dock 定位：
-           · 新建对话页（hero 在）→ 悬在「空洞深潜系统」标题上方（placeHero，2026-11-22 主人要求）；
-           · 侧栏展开 → 贴在面板右缘 +GAP、垂直居中；
-           · 侧栏收起 → 落在「窗口左缘 ~ 内容列左缘」的 1/2 处（不再死贴最左边）。
-           窗口尺寸变化时重新量；主人拖过之后其它情况用记住的坐标。
-           GAP 原为 14，2026-11-21 按主人要求整体右移 8px → 22（想再调只改这个数）。 */
+        /* dock 定位（2026-12-28 主人指定）：
+           · 新建对话页（hero 在）→ 继续悬在「空洞深潜系统」标题上方（placeHero，保留原品牌位）；
+           · 其它页面 → 固定在会话区 / 主内容区的右上方空白处：
+             右侧内缩 DOCK_RIGHT_INSET（右栏展开时以右栏左缘为界）、顶部内缩 DOCK_TOP_INSET
+             （对话页从滚动区上沿算，正好落在标签栏下方）。
+           落位前先做一次文字/控件碰撞检测，压到就沿右上方附近找最近空位，
+           所以侧栏开合、窗口缩放、插件/设置页都不会再把字盖住。 */
         if (eyeHidden) return undefined
         const root = document.documentElement
-        const GAP = 22
-        /* 眼徽复位位置：默认落在【窗口垂直正中】（RAISE = 0）。
-           以前这里上移了「4 行文字」，看起来偏高；现在按主人要求回正。
-           想再上移：把 0 换成 lineHeight * 行数，例如 lineHeight * 2。 */
-        const lineHeight = parseFloat(getComputedStyle(document.body).lineHeight) || 24
-        const RAISE = 0
-        /* 眼徽复位位置：按窗口比例定位（不再依赖侧栏几何）
-           纵向用 DOCK_Y_RATIO（0.5 = 正中）；横向按侧栏右缘与内容列左缘之间的通道计算 */
-        /* DOCK_X_RATIO 已废弃：横向改回按侧栏/内容通道计算 */
-        /* 纵向：0.52 = 52vh（主人 2026-11-23 定的基准；0.5 是正中）。
-           这个值以前由 dsh-fairy-eye-tweak 用 !important 顶成 52vh —— 两个来源抢一个坐标，
-           切换页时就会走成「先复位再横移」的两段。现在只此一处，过渡才是一条直线。 */
-        const DOCK_Y_RATIO = 0.52
-        /* 侧栏是否收起。不能靠类名：真实类名是 wtg9ga_collapsed（无尾下划线），
-           原来的 [class*="_collapsed_"] 永远匹配不到，于是收起时总走「扫内容区」的
-           兜底路径，扫到聊天正文那列就把眼徽丢到正文中间（窗口越宽、留白越多越明显）。
-           这里用两条稳定的几何/CSS 信号判断。 */
-        const isCollapsed = () => {
-          const panel = document.querySelector('[class*="_panelList"]')
-          /* 收起时宿主把这组 display:none；offsetParent 为 null 就是它 */
-          if (panel !== null && panel.offsetParent === null) return true
-          const row = document.querySelector('[class*="_logoRow"]') || document.querySelector('[class*="_brandIdentity"]')
-          if (row === null) return false
-          const host = row.parentElement || row
-          const rect = host.getBoundingClientRect()
-          return rect.width > 0 && rect.width < 120
-        }
-        /* 内容区左缘：从对话流节点往上走祖先（十几个节点），
-           比 document.querySelectorAll('div,main,section') 全量扫描（几百个节点、
-           每个都要强制一次布局）便宜一个数量级 —— 侧栏开合、窗口缩放时不再掉帧。
-           2026-11-22 实测宿主这版 DOM 有两个坑：
-             · [data-slot="conversation.chat.flow"] 这层是 display:contents，量出来 0×0，
-               不能把它当成「没有内容列」；
-             · 短会话的内容列（_column）只有一两百 px 高，原来的 h>=300 会把它漏掉，
-               于是眼徽掉进「贴窗口最左边」的兜底位置 —— 主人看到的就是这个定位错误。
-           所以零尺寸节点直接跳过，高度门槛降到 40。 */
-        const areaLeft = (minLeft, maxLeft) => {
-          const vw = window.innerWidth
-          const limit = Math.min(maxLeft, vw * 0.5)
-          let node = document.querySelector('[data-slot="conversation.chat.flow"]')
-            || document.querySelector('[data-conversation-scroll]')
-          let best = -1
-          let hops = 0
-          while (node !== null && node !== document.body && hops < 24) {
-            const r = node.getBoundingClientRect()
-            if (r.width >= 400 && r.height >= 40 && r.width <= vw * 0.88) {
-              const left = r.left
-              if (left >= minLeft && left <= limit && (best < 0 || left < best)) best = left
-            }
-            node = node.parentElement
-            hops += 1
-          }
-          return best
-        }
-        /* 侧栏收起（或窗口里根本没有侧栏）：眼徽落在「窗口左缘 ~ 内容列左缘」这条空白带的
-           1/2 处（比值取 --fz3-eye-gap-ratio，0.5 = 正中），不再死贴窗口最左边。
-           量不到内容列（比如首帧 DOM 还没出来）才退回贴边，避免飞到正文里。 */
-        const placeLeft = () => {
-          const size = parseFloat(getComputedStyle(root).getPropertyValue('--fz3-dock-size')) || 64
-          const rawRatio = parseFloat(getComputedStyle(root).getPropertyValue('--fz3-eye-gap-ratio'))
-          const ratio = Number.isFinite(rawRatio) ? Math.min(Math.max(rawRatio, 0), 1) : 0.5
-          const left = areaLeft(40, 1e9)
-          const x = left < 60 ? size / 2 + 8 : left * ratio
-          root.style.setProperty('--fz3-dock-x', Math.round(x) + 'px')
-          root.style.setProperty('--fz3-dock-y', Math.round(window.innerHeight * DOCK_Y_RATIO - RAISE) + 'px')
-        }
         /* 新建对话页（hero）：眼徽复位到标题上方当品牌徽。
            2026-11-22 主人先指着标题前那个位置说「眼徽复位到这里」，原来那个 34px 的
            静态小眼标已经删掉（HeroMark 只留空 span + CSS 收起 _fishHitbox）；
@@ -5436,58 +5631,46 @@ html[data-fz3-theme="light"] [data-conversation-scroll] [class*="_sweep_"] *{
           root.style.setProperty('--fz3-dock-y', t.y + 'px')
           return true
         }
-        /* 侧栏右缘：优先用侧栏列本身（宿主固定类名 _sidebarCol，最稳），
-           退而求其次才用面板列表 —— 面板列表在大窗口/工具栏收纳时可能量不到，
-           那样眼徽就会退回「内容列左缘 + GAP」，直接压到正文上（最大化时就是这样）。 */
-        const sidebarRight = () => {
-          const col = document.querySelector('[class*="_sidebarCol"]')
-          if (col) {
+        /* 会话滚动区顶部：标签栏 / 页头下沿；量不到就退回主内容列顶部。 */
+        const dockTop = () => {
+          const scroller = document.querySelector('[data-conversation-scroll]')
+          if (scroller !== null) {
+            const r = scroller.getBoundingClientRect()
+            if (r.height > 40 && r.width > 200) return r.top
+          }
+          const col = document.querySelector('[class*="_centerCol"]')
+          if (col !== null) {
             const r = col.getBoundingClientRect()
-            if (r.width > 120 && r.right > 60) return r.right
+            if (r.height > 40) return r.top
           }
-          const side = document.querySelector('[class*="_panelList"]')
-            || document.querySelector('[class*="_scrollRegion"]')
-            || document.querySelector('[class*="_regionArea"]')
-          if (side) {
-            const r = side.getBoundingClientRect()
-            if (r.width > 120 && r.right > 60) return r.right
-          }
-          return -1
+          return 0
         }
-        const measure = () => {
-          const size = parseFloat(getComputedStyle(root).getPropertyValue('--fz3-dock-size')) || 64
-          const y = Math.round(window.innerHeight * DOCK_Y_RATIO - RAISE) + 'px'
-          if (isCollapsed()) { placeLeft(); return true }
-          const sr = sidebarRight()
-          if (sr < 0) { placeLeft(); return true }
-          const left = areaLeft(sr + 8, 1e9)
-          /* 有内容列左缘 → 落在「侧栏右缘 ~ 内容列左缘」这条通道的正中；
-             量不到内容列 → 贴着侧栏右缘放（GAP 可调）。 */
-          /* 横向位置 = a + (b - a) × 比值。
-             a = 侧栏右缘（sr），b = 内容列左缘（left），比值取自 --fz3-eye-gap-ratio。
-             0.5 就是两者正中；越接近 0 越贴侧栏。 */
-          const rawRatio = parseFloat(getComputedStyle(root).getPropertyValue('--fz3-eye-gap-ratio'))
-          const ratio = Number.isFinite(rawRatio) ? Math.min(Math.max(rawRatio, 0), 1) : 0.5
-          /* 两侧栏同开 + 窗口偏小 → 贴着左侧栏右边 10px 放，
-             这时中间通道很窄，居中会压到正文。 */
-          const rightCol = document.querySelector('[class*="_rightbarCol"]')
-          const rightRect = rightCol ? rightCol.getBoundingClientRect() : null
-          const twoSidebars =
-            window.innerWidth < 1920 &&
-            window.innerHeight < 1080 &&
-            rightRect !== null &&
-            rightRect.width >= 120
-          if (twoSidebars) {
-            const xEdge = sr + 10 + size / 2
-            root.style.setProperty('--fz3-dock-x', Math.round(xEdge) + 'px')
-            root.style.setProperty('--fz3-dock-y', y)
-            return true
+        /* 右侧可用边界：右栏展开时贴到右栏左缘，否则贴窗口右缘。 */
+        const dockRight = () => {
+          const rb = document.querySelector('[class*="_rightbarCol"]')
+          if (rb !== null) {
+            const r = rb.getBoundingClientRect()
+            if (r.width >= 120 && r.left > 120) return r.left
           }
-          /* 横向 = a + (b - a) × 比值：a 侧栏右缘，b 内容列左缘，
-             比值来自 --fz3-eye-gap-ratio（0.5 = 通道正中）。 */
-          const x = left > sr + 40 ? sr + (left - sr) * ratio : sr + GAP + size / 2
-          root.style.setProperty('--fz3-dock-x', Math.round(x) + 'px')
-          root.style.setProperty('--fz3-dock-y', y)
+          return window.innerWidth
+        }
+        /* 固定默认锚点：会话区右上角内缩，深浅色、对话页/插件设置页共用。 */
+        const topRightTarget = () => {
+          const size = readDockSize()
+          const half = size / 2
+          const edge = 6
+          const x = Math.round(Math.min(Math.max(dockRight() - DOCK_RIGHT_INSET - half, half + edge), window.innerWidth - half - edge))
+          const y = Math.round(Math.min(Math.max(dockTop() + DOCK_TOP_INSET + half, half + edge), window.innerHeight - half - edge))
+          return { x, y, size }
+        }
+        const placeDefault = () => {
+          const target = topRightTarget()
+          /* 固定落点被文字/控件占了才挪：优先同一竖列上下、右缘一带，绝不默认压字 */
+          const at = dockHitsContent(target.x, target.y, target.size)
+            ? (clearDockNear(target.x, target.y, target.size) || target)
+            : target
+          root.style.setProperty('--fz3-dock-x', at.x + 'px')
+          root.style.setProperty('--fz3-dock-y', at.y + 'px')
           return true
         }
         const apply = () => {
@@ -5499,9 +5682,15 @@ html[data-fz3-theme="light"] [data-conversation-scroll] [class*="_sweep_"] *{
           /* 新建对话页刚出现、还在等布局落定的那一两个节拍里，别的复位路径也别抢着落位 ——
              否则会先落到半路位置、再被校正一次，看起来就是「两段动作」。 */
           if (heroRect() !== null) return true
-          if (isCollapsed()) { placeLeft(); return true }
-          if (customPos) { applyPos(clampPos(customPos.x, customPos.y)); return true }
-          return measure()
+          if (customPos) {
+            const want = clampPos(customPos.x, customPos.y)
+            const size = readDockSize()
+            if (!dockHitsContent(want.x, want.y, size)) { applyPos(want); return true }
+            const near = clearDockNear(want.x, want.y, size)
+            if (near) { applyPos(near); return true }
+            return placeDefault()
+          }
+          return placeDefault()
         }
         /* 新建对话页 ↔ 对话页切换：hero 标题行出现/消失时重排一次。
            不做 MutationObserver：流式回复时 DOM 每秒变几十次，每次都量一遍布局太贵。
@@ -5712,17 +5901,8 @@ html[data-fz3-theme="light"] [data-conversation-scroll] [class*="_sweep_"] *{
         }
       }, [customPos, applyPos, clampPos, eyeHidden, resetTick])
 
-      /* 记住的位置也要跟着窗口缩放夹一下，别把眼标留在屏幕外。
-         新建对话页不夹：那里位置由标题决定，写回拖拽坐标只会把它从标题上方抢走。 */
-      useEffect(() => {
-        if (!customPos) return undefined
-        const onResize = () => {
-          if (onHeroPage()) return
-          applyPos(clampPos(customPos.x, customPos.y))
-        }
-        window.addEventListener('resize', onResize)
-        return () => window.removeEventListener('resize', onResize)
-      }, [customPos, applyPos, clampPos])
+      /* 记住的自定义位置在窗口缩放时由上面的 dock 定位 effect 统一重算：
+         先夹进视口，再用同一套文字避让检查；不再单独直接写坐标，免得绕过遮挡检测。 */
 
       /* 设置页里的开关与「复位」通过自定义事件同步到这个图层 */
       useEffect(() => {
@@ -5894,7 +6074,10 @@ html[data-fz3-theme="light"] [data-conversation-scroll] [class*="_sweep_"] *{
           return
         }
         const r = e.currentTarget.getBoundingClientRect()
-        const next = clampPos(r.left + r.width / 2, r.top + r.height / 2)
+        let next = clampPos(r.left + r.width / 2, r.top + r.height / 2)
+        /* 松手若压到文字/控件，自动落到最近的空白处（拖动过程中仍跟手，不打断） */
+        const size = readDockSize()
+        if (dockHitsContent(next.x, next.y, size)) next = clearDockNear(next.x, next.y, size) || next
         setCustomPos(next)
         writeStored(POS_KEY, next)
       }
@@ -7557,4 +7740,3 @@ html[data-fz3-theme="light"] [data-conversation-scroll] [class*="_sweep_"] *{
    语音不播放的第一嫌疑人就是它：删掉之后开关状态不再被强行改写。
    注意：它已经写进去的 'false' 还留在浏览器 localStorage 里，需要在
    设置 → Fairy → 语音 里重新打开一次（或清掉 fairy.zzz.voice 这个键）。 */
-

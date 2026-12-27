@@ -1,4 +1,4 @@
-﻿import assert from 'node:assert/strict'
+import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -107,7 +107,7 @@ function makeAgent(id, preset) {
     status: 'idle',
     ctx: {
       tools: {
-        definitions() {
+        getAll() {
           if (state.disposed) return []
           return [
             { name: 'read', description: 'read', parameters: {} },
@@ -117,7 +117,7 @@ function makeAgent(id, preset) {
         },
         restrict(filter) {
           if (filter.allow.includes('own_tool')) {
-            throw new Error('tools.restrict() names unknown global tool "own_tool"; known global tools: read, write')
+            throw new Error('tools.restrict() names unknown inherited tool "own_tool"; known inherited tools: read, write')
           }
           state.filters.push([...filter.allow])
           return () => {

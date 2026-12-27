@@ -37,7 +37,7 @@
 
 - **开机动画**：整屏播放 H.D.D 启动片，视频按 `object-fit: contain` 完整显示，多余区域由同帧的模糊铺底填充，任何窗口比例都不会出现硬黑边。启动片自带音轨：页面允许自动播放时直接带声音放，被浏览器拦下就先静音播放，等你第一次点按/敲键再把声音打开。
 - **居中问好**：动画结束后淡入 H.D.D 眼徽（深蓝环 / 白盘 / 蓝瞳 / 高光点），背后是蓝光晕图，`HOLLOW DEEP DIVE SYSTEM` 标题带镜面倒影，下方按当前时段（凌晨/上午/中午/下午/傍晚/深夜）播一句问候并同步播放预录音频。
-- **收成眼徽**：问候结束约 1.9s 后眼徽飞到会话区左缘的中线（侧栏右侧的蓝色圈内）常驻，光晕图淡出。默认可以按住拖到屏幕任意位置，坐标写进 `localStorage`，刷新后仍在原位；不想要拖动就去 `设置 → Fairy` 关掉「拖动眼徽」，或用「眼标复位」回到会话区左缘。
+- **收成眼徽**：问候结束约 1.9s 后眼徽落到会话区右上方（右栏展开时停在右栏左侧；新会话页仍悬在「空洞深潜系统」标题上方）的空白处常驻，光晕图淡出。默认可以按住拖到屏幕任意位置，坐标写进 `localStorage`，刷新后仍在原位；松手若压到文字会自动挪到最近空白处。不想要拖动就去 `设置 → Fairy` 关掉「拖动眼徽」，或用「眼标复位」回到会话区右上方的默认落点；每轮对话结束后也会自动回到这里。
 - **用量气泡**：单击眼徽弹出一个小气泡，显示 DeepSeek 账户余额、今天的花费（按百万 token 折算，含缓存命中/未命中/输出三段拆分）和当前是高峰还是空闲时段（带倒计时，直接告诉你还有多久换价）；再点一下收起。每轮对话跑完会自动弹一次，这时只报「本轮花费 + 峰谷」，不显示余额与今日合计，18 秒后自己消失。拖动眼徽时气泡跟着走，靠到窗口右缘会自动翻到眼徽左侧。峰谷按官方现行规则算：**北京时间周一至周五 09:00–12:00、14:00–18:00 为高峰，其余时间（含周末与法定节假日全天）为空闲、价格减半**；倒计时归零时气泡会自动重新拉一次数据。价格表在 `index.js` 的 `PRICES`，时段与节假日表在 `peakState()` / `HOLIDAY_RANGES`，跨年记得补一行假期。花费按每笔请求发生那一刻的价档结算，白天的高峰用量不会被夜里的半价「折算」掉。
 - **状态动效**（几何与时长参照参考实现，第三方署名见 `NOTICE-fairy-dsh.md`）：
   - `idle` 呼吸 + 缓慢自转 + 扫描光带；
@@ -50,7 +50,8 @@
 - **新建对话页换标**：官方 hero 的鱼标走 `conversation.hero.brand.mark` 插槽，本版直接**不渲染**（那个小图标已按主人要求删掉），改由眼徽本体复位到标题「空洞深潜系统」正上方当品牌徽（位置由量测标题组 `_titleGroup` 得出，横向对齐标题文字中心，随窗口自适应）。标题与「预览版」徽章没有插槽，皮肤按界面语言在 DOM 上改写成 `空洞深潜系统` / `HOLLOW DEEP DIVE SYSTEM` 与 `H.D.D Ⅲ` 徽章。
 - **主题**：深蓝玻璃 + 青蓝霓虹 token、网格与扫描线壁纸、H.D.D 风滚动条与焦点光；跟随 DSH 的外观设置（设置 → 通用 → 外观），切到浅色时自动换成浅底深字的同一套配色。
 - **主题校验（本仓库新增）**：按宿主真实设计令牌自动判定并切换深浅色，不再依赖可能慢一拍的 `theme.getTheme()` 快照；运行时对品牌名 / 用量气泡做 WCAG 对比度自检，低于阈值自动改成可读色，设置页「Fairy → 主题校验」可看结果。详见 [docs/THEME-CHECK.md](docs/THEME-CHECK.md)。
-- **语音**：开场问候是预录 wav（不依赖引擎）；自动朗读**每轮只出一段声**——回复写完时从这一轮正文里取「开头约 50 字 + 结尾约 50 字」，整段不超过 160 字，同一句（去掉空白标点后）只念一次，**不读思考正文**（避免把正文首句当分析结论拼一遍、听成念两遍）；消息旁的朗读按钮仍然念全文。**念之前统一过筛子：网址、盘符/网络/Unix 路径、带扩展名的文件名、整句英文都不念，句内英文词也删掉（只留 Fairy / HDD 两个名字），数字与中文标点保留。** 全部走本地 GPT-SoVITS（CPU 推理）。
+- **宿主按钮套用皮肤配色**：插件页的「添加插件」「刷新」「停用插件」「重新检查」等宿主 Button 统一换成皮肤配色 —— 主按钮为蓝青渐变 + 深色字，描边按钮为玻璃底 + 蓝青描边，幽灵按钮 hover / active 用主题淡底，宿主 Switch 同皮肤开关的深浅两套；深色设置弹层原有的中性灰按钮保持不变。
+- **语音**：开场问候是预录 wav（不依赖引擎）；自动朗读**每轮只出一段声**——回复写完时从这一轮正文里取「开头约 50 字 + 结尾约 50 字」，整段不超过 160 字，同一句（去掉空白标点后）只念一次，**不读思考正文**（避免把正文首句当分析结论拼一遍、听成念两遍）；消息旁的朗读按钮仍然念全文。**念之前统一过筛子：网址、盘符/网络/Unix 路径、带扩展名的文件名、整句英文都不念，句内英文词也删掉（只留 Fairy / HDD 两个名字），数字与中文标点保留。** 全部走本地 GPT-SoVITS（CPU 推理）。回复摘要弹幕贴在**眼徽左侧**向左展开。
 - **设置面板**：DSH 的「设置 → Fairy」里集中管理朗读开关、引擎状态、引擎目录、试听/重播/测试。
 - **Fairy 工具链（2026-11-27）**：Fairy 模式的工具不是写死的 —— 设置页「Fairy → 工具链」里可以按工具勾选「删 / 加」，也可以一键切「精简 / 推荐 / 全部」。关掉的工具不会进入该会话的模型可见集合，它的名称、说明和参数 schema 就完全不计入每次请求，实测默认「推荐」比全量省掉约四成工具 token。限制由同包的 `toolgate.js` 在 **agent scope** 里用 `ctx.tools.restrict()` 落实，只对 preset 为 `fairy` 的会话生效，不碰标准模式；在线的 Fairy 会话 1–2 秒内热生效，新会话立即生效。
 - **学习代办（绳匠满级之路）**：原先单独装在 profile 里的任务面板已并入皮肤 —— 侧栏脚部（「工作区」下方）常驻一张带描边的卡片，表头钉在侧栏最下缘，抽屉从表头上方展开：新增任务、勾一下只是把它划掉留在列表里（勾选框是 16px 圆环、2px 灰边，深色与聊天输入框同灰，勾上变绿底 + 绿勾；再点一下取消勾选），**当天不进「已完成」**——关掉客户端、下次打开读到存档时才自动归档，归档日期记的是勾掉那天；归档行行尾「←」可退回待办，行尾「×」是永久删除：第一下把按钮换成「确认删除」、第二下才真删，3 秒不点自动收回，删掉的记录不进任何回收站）；展开时视口边缘若正好切到某一行，那一行整行藏掉（不露半行）。`设置 → Fairy → 学习代办` 那一行是它的**显隐开关**：打开就在侧栏脚部显示这张卡，关闭就整块不显示（清单数据仍在）。紧跟其后还有一项「已完成默认展开」开关：**默认关闭（收起）**，卡片与任务板打开时只列待办，「已完成」那一行要点箭头才展开归档；它只决定初始态，手动展开不受影响，偏好键为 `fairy.zzz.todo-done-open`。清单存在本机浏览器的 `localStorage`（`dsh.learning-todo.v1`），不联网、不调用模型。
@@ -159,6 +160,8 @@ pnpm install --no-frozen-lockfile    # 把 tgz 的 integrity 写进 pnpm-lock.ya
 
 > 这一版预设自带工具插件，所以升级 DSH 后请顺带确认一下「Fairy 模式」还在正常激活：工具插件缺件会让整组加载失败。
 
+> 从 1.2.5 起工具链兼容 DSH 0.3.0：自动探测 `tool-cordis` / `tool-document` / `tool-office`，工具链闸门也改用 `ctx.tools.getAll()`。
+
 `presets/fairy-mode.patch.yml` 是同一份内容的**独立版**，留给「只想用人设、不装皮肤」的人单独合并进 profile patch；
 它用到 `dsh-claude-preset/compaction`，所以单独用时 profile 里也得装着 `dsh-claude-preset`。
 
@@ -170,7 +173,7 @@ pnpm install --no-frozen-lockfile    # 把 tgz 的 integrity 写进 pnpm-lock.ya
 | 控件 | 说明 |
 | --- | --- |
 | 自动朗读回复 | 每轮只念一段：本轮正文的**开头约 50 字 + 结尾约 50 字**（整段 ≤160 字，句子按「去掉空白标点」的指纹去重，同一句不会念两遍）。关掉则自动朗读不出声，仍可单独点消息旁的朗读按钮念全文 |
-| 拖动眼徽 | 默认开启：眼标停在会话区左缘，按住可以拖到屏幕任意位置，位置记在浏览器里；关掉则锁回会话区左缘 |
+| 拖动眼徽 | 默认开启：眼标停在会话区右上方，按住可以拖到屏幕任意位置（松手压到文字会自动避开），位置记在浏览器里；关掉则锁回会话区右上方 |
 | 显示眼徽 | 关掉后眼徽与用量气泡一起消失，屏幕上不再有任何浮层；随时可以在这一行重新打开 |
 | 外观 | `跟随` DSH 的浅色 / 深色；也可以强制 `深色` 或 `浅色`，用来避开某个外观下看不清的字 |
 | 主题校验 | 显示皮肤 / 宿主当前主题和品牌名、用量气泡的最低对比度；`通过` / `已修正` / `待校验`，点「重新校验」立即重跑 |
@@ -181,7 +184,7 @@ pnpm install --no-frozen-lockfile    # 把 tgz 的 integrity 写进 pnpm-lock.ya
 | 启动引擎 / 停止引擎 | 由宿主进程托管引擎的启停 |
 | 刷新状态 | 立即重新探测一次 |
 | 试听问候 / 重播开机动画 | 重放最新问候音频 / 重新走一遍开机 → 问好 → 收成眼徽 |
-| 眼标复位 | 忘掉拖动记下的坐标，把眼标放回会话区左缘的默认锚点 |
+| 眼标复位 | 忘掉拖动记下的坐标，把眼标放回会话区右上方的默认锚点 |
 | 测试语音 / 停止 | 合成一句测试语音 / 停止当前播放 |
 
 ## Fairy 工具链（设置 → Fairy → 工具链）
@@ -470,7 +473,7 @@ pnpm install --no-frozen-lockfile    # records the tgz integrity in pnpm-lock.ya
 
 > **Upgrading from older versions**: from 1.0.0 the package name changed from `@local/dsh-fairy-zzz` to `dsh-fairy-zzz` (so it can be listed and installed from npm). Change `name: '@local/dsh-fairy-zzz'` to `name: 'dsh-fairy-zzz'` in your profile patch, and move the plugin directory from `node_modules\@local\dsh-fairy-zzz` to `node_modules\dsh-fairy-zzz`.
 
-> The plugin's own `cordis.patch.yml` also inserts `preset-fairy`, a "Fairy mode" agent preset that combines the persona (snarky AI tone, addresses you as "Master") with a full toolchain: file, shell, web, schedule, goal, delegation, and compaction plugins, following the `preset-claude-code` list from `dsh-claude-preset` without its `claude-code-prompt` row (that row and `persona` both own `deployment:persona-prefix`, and duplicate registration in one preset scope fails activation). Because the preset now mounts those plugins itself, re-check that "Fairy 模式" still activates after a DSH upgrade — a missing tool package fails the whole preset. After installing the plugin and restarting DSH, "Fairy 模式" shows up in the new-session mode picker. `presets/fairy-mode.patch.yml` is the standalone copy for people who want the preset without the skin; it references `dsh-claude-preset/compaction`, so install that bundle too when using it alone. If you previously added `preset-fairy` by hand, remove the old block to avoid two presets with the same name.
+> The plugin's own `cordis.patch.yml` also inserts `preset-fairy`, a "Fairy mode" agent preset that combines the persona (snarky AI tone, addresses you as "Master") with a full toolchain: file, shell, web, schedule, goal, delegation, and compaction plugins, following the `preset-claude-code` list from `dsh-claude-preset` without its `claude-code-prompt` row (that row and `persona` both own `deployment:persona-prefix`, and duplicate registration in one preset scope fails activation). Because the preset now mounts those plugins itself, re-check that "Fairy 模式" still activates after a DSH upgrade — a missing tool package fails the whole preset. Since 1.2.5 the toolchain auto-detects `tool-cordis` / `tool-document` / `tool-office`, and the tool gate uses `ctx.tools.getAll()`, so it runs on DSH 0.2.2 and 0.3.0. After installing the plugin and restarting DSH, "Fairy 模式" shows up in the new-session mode picker. `presets/fairy-mode.patch.yml` is the standalone copy for people who want the preset without the skin; it references `dsh-claude-preset/compaction`, so install that bundle too when using it alone. If you previously added `preset-fairy` by hand, remove the old block to avoid two presets with the same name.
 
 ## Fonts (optional)
 

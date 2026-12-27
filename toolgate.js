@@ -77,10 +77,21 @@ export function apply(ctx) {
     }
   }
 
+  /**
+   * DSH 0.3.0 起 `ctx.tools.definitions(agent)` 已移除，改为 `getAll(scope)`；
+   * 这里保留旧版 `definitions(agent)` 的退回分支，让插件在 0.2.2 上也能跑。
+   */
+  const toolList = (agent) => {
+    const tools = agent.ctx.tools
+    if (tools && typeof tools.getAll === 'function') return tools.getAll(agent)
+    if (tools && typeof tools.definitions === 'function') return tools.definitions(agent)
+    return []
+  }
+
   /** 限制前的完整清单（要给设置页看全量，不能拿限制后的结果当目录）。 */
   const catalogOf = (agent) => {
     try {
-      return catalogFromDefinitions(agent.ctx.tools.definitions(agent))
+      return catalogFromDefinitions(toolList(agent))
     } catch {
       return []
     }
@@ -89,7 +100,7 @@ export function apply(ctx) {
   /** 限制后实际可见的工具名（写进快照，用来核对真的藏掉了）。 */
   const visibleOf = (agent) => {
     try {
-      return agent.ctx.tools.definitions(agent).map((tool) => tool.name)
+      return toolList(agent).map((tool) => tool.name)
     } catch {
       return []
     }
@@ -130,8 +141,11 @@ export function apply(ctx) {
             break
           } catch (cause) {
             const message = String(cause?.message ?? cause)
-            const head = message.includes('known global tools:')
-              ? message.slice(0, message.indexOf('known global tools:'))
+            const marker = message.includes('known inherited tools:')
+              ? 'known inherited tools:'
+              : (message.includes('known global tools:') ? 'known global tools:' : '')
+            const head = marker
+              ? message.slice(0, message.indexOf(marker))
               : message
             const unknown = []
             const re = /"([^"]+)"/g

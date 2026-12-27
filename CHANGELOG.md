@@ -1,3 +1,73 @@
+# 更新说明 · v1.2.5
+
+- 基线：v1.2.4 · 日期：2026-12-28
+- 改动文件：`client.js`、`cordis.patch.yml`、`presets/fairy-mode.patch.yml`、`toolgate.js`、`tool-sets.js`、`index.js`、`test/tool-sets.test.mjs`、`package.json`、`README.md`、`CHANGELOG.md`
+- 触发：适配 DSH 0.3.0-rc.2 的 Fairy 模式预设与工具链；主人反馈眼徽的复位与固定位置经常挡住文字，并指定改到会话区右上方（截图箭头处）；追加「回复弹幕放在眼徽左边」；另反馈部分按钮（插件页「添加插件」等）没有做主题皮肤配色
+
+## 一、眼徽默认/复位落点改到会话区右上方
+
+| # | 内容 | 落地 |
+|---|---|---|
+| 1 | 旧默认/复位锚点按「侧栏右缘通道中心、52vh」计算；在插件、设置等非对话页量不到会话内容列，会落到侧栏右缘 +22px，正好压住页面文字 | 改为固定的右上角锚点：右边界内缩 42px（右栏展开时以右栏左缘为界），顶部内缩 36px（对话页从 `[data-conversation-scroll]` 上沿即标签栏下方起算，其它页从主内容列顶部起算）；窗口缩放、侧栏开合、每轮结束复位都走这一处 |
+| 2 | 媒体/工具栏占用右上角时仍可能盖字 | 落位前用 `elementsFromPoint` 在徽盘内采样 7×7 点，再按文字行盒与控件矩形做碰撞检测；被占用时沿同一竖列上下、右缘一带找最近空白落点。插件页右上工具按钮挡住时实测会下移到按钮下方，不再压字 |
+| 3 | 拖动记住的位置切页或缩放后可能盖住新页面文字 | 保留拖动坐标，但在落位时同样做避让检测（不覆盖已记住的原坐标）；松手时若压到文字/控件，自动吸到最近空白处再保存。同时删除原先绕过检测的独立 resize 写坐标 effect |
+| 4 | 新会话页（hero）品牌位保持不变 | hero 仍由 `placeHero` 钉在「空洞深潜系统」标题正上方；复位仍只清坐标不抢位置 |
+
+## 二、回复摘要弹幕改到眼徽左侧
+
+| # | 内容 | 落地 |
+|---|---|---|
+| 1 | 朗读摘要气泡 `.fz3-say` 原来按「眼徽右缘 + 14px」向左对齐展开，眼徽移到会话区右上方后会往窗口右缘外伸 | 改为右缘对齐「眼徽左缘 − 14px」，用 `left` + `translateX(-100%)` 向左展开，不依赖 `100vw` / 滚动条宽度；同时新增 `fz3-say-in` 入场动画，保留原来的 `translateX(-100%)`，不会在动画时跳位 |
+| 2 | 气泡尾巴方向 | 尾巴从左侧改到右侧（指向眼徽）：`right:-8px`，描边改为右边 + 上边；浅色主题同步改 `border-right-color` / `border-top-color` |
+
+## 三、宿主按钮统一套用皮肤配色
+
+| # | 内容 | 落地 |
+|---|---|---|
+| 1 | 插件页「添加插件」主按钮在浅色下是宿主蓝底 + 正文深色字，像没穿皮肤；「刷新」「停用插件」「…」「重新检查」也仍是宿主默认蓝/白外观 | 在 `client.js` CSS 末尾新增宿主按钮配色层，锁定宿主 Button 基础组件（类名前缀 `O0EOaW_`）：`primary` 改用皮肤蓝青渐变（浅色 `#7fa6ff→#4fd2ee`、深色 `#8fb4ff→#57e8ff`）配深色字，hover 提亮；`outline` 改皮肤玻璃底 + 蓝青描边（浅色 `rgba(70,140,255,.10)` / `.38`，深色 `rgba(87,232,255,.12)` / `rgba(110,200,255,.32)`）；`ghost` 换 hover / active 淡底；焦点环颜色跟随皮肤主题 |
+| 2 | 「添加插件」右侧分体下拉按钮的分隔线由宿主白字推导，渐变底上会糊 | `_addMore` 分隔线改为深色低透明，随深浅主题切换 |
+| 3 | 语义按钮与既有设计不能被全局按钮样式误伤 | outline 描边仍优先取宿主 `--dsh-button-outline-color`；`_danger` / `_deleteConfirm` 保留语义红字与红色淡底；深色设置弹层（`body[data-ds-dark-theme] [data-shortcut-modal="settings"]`）原有的中性灰令牌不覆盖 |
+| 4 | 宿主开关 Track 是默认高饱和蓝，与皮肤自己的开关不一致 | 宿主 Switch（前缀 `PoE2lq_`）的轨道与滑块换成与 `.fz3-set-switch` 相同的深浅两套：浅色蓝青渐变 + 白滑块，深色蓝青渐变 + 深滑块 |
+
+宿主升级后若 Button / Switch 的 CSS Modules 哈希前缀变化，只需同步改 `client.js` 这段注释里写明的 `O0EOaW_` / `PoE2lq_` 两个前缀。
+
+## 四、Fairy 预设对齐 DSH 0.3.0 工具链
+
+| # | 内容 | 落地 |
+|---|---|---|
+| 1 | `@deepseek-ai/dsh-tool-office` 在 0.2.3-alpha.2 起改名为 `@deepseek-ai/dsh-tool-document`；旧行在 0.3.0 因包不可解析会让整条 `preset-fairy` 激活失败 | 与 `dsh-claude-preset@1.0.4` 同款自动探测：`tool-office` 与 `tool-document` 两行各按宿主实际安装的包启用，旧版 DSH 仍用 office，新版用 document |
+| 2 | DSH 0.3.0 标准预设新增 `tool-cordis`（Cordis 运行时检查工具） | 同款自动探测加入 `tool-cordis` 行；宿主没有该包时自动禁用，不破坏 0.2.2 加载 |
+| 3 | 主 patch 与独立版两份预设都要改 | `cordis.patch.yml` 与 `presets/fairy-mode.patch.yml` 同步更新 |
+
+## 五、工具链闸门适配新工具 API
+
+| # | 内容 | 落地 |
+|---|---|---|
+| 1 | `ctx.tools.definitions(agent)` 已在 0.2.3-alpha.2 移除，旧调用在 0.3.0 取不到工具清单，`restrict({ allow: [] })` 会失败 | `toolgate.js` 优先 `ctx.tools.getAll(agent)`，旧版回退 `definitions(agent)` |
+| 2 | `restrict()` 的报错文案改为 `known inherited tools:` | 未知工具名剥离同时兼容新旧两种文案与错误格式 |
+| 3 | 工具名在 0.2.3 起从 `office_*` 改为 `document_*` | `tool-sets.js` 的 `TOOL_META` 同时登记新旧两组名字，设置页分组/中文名不丢 |
+
+## 验证
+
+- `node --check`：`client.js`、`toolgate.js`、`tool-sets.js`、`index.js` 通过
+- `node test/tool-sets.test.mjs`：41 项通过；`node test/voice-narration.test.mjs`：19 项通过
+- 无头 Chrome 载入安装版 DSH 0.4.0-rc.1 的真实宿主 CSS + 插件页类名，读取 `getComputedStyle`：浅色 `primary` 为 `linear-gradient(135deg,#7fa6ff,#4fd2ee)` + `rgb(8,19,42)` 字，`outline` 为 `rgba(70,140,255,.1)` + `rgba(70,140,255,.38)` 内描边，开关开启为同款渐变 + 白滑块；深色对应为 `#8fb4ff→#57e8ff` + `rgb(4,18,31)` 字、`rgba(87,232,255,.12)` + `rgba(110,200,255,.32)` 内描边、开关开启为渐变 + `rgb(4,18,31)` 滑块
+- 对比度：浅色主按钮文字 7.74:1（渐变起点）～10.37:1（终点），深色 9.12:1～12.95:1；浅色 outline 文字 11.40:1、深色 15.42:1；danger 文字浅色 5.64:1、深色 8.11:1
+- hover 复测：浅色主按钮提亮至 `#6d98ff→#43c8e9`、深色至 `#a3c3ff→#6ef0ff`；outline hover 底色 `.18` / `.22`；ghost hover 出现主题淡底
+- 深色设置弹层复测：主按钮仍为 `#53575e`、outline 仍为 0.5px 中性灰描边、开关保持宿主原样（未被本次按钮层覆盖）
+- 用无头 Chrome 复刻 1703×1034 对话页（含右栏、48px 眼徽）：默认锚点落在 `(1291, 173)`，与截图箭头位置一致且不压正文
+- 复刻 1797×866 插件页（80px 眼徽）：右上工具按钮挡路时自动下移到按钮下方，落点无遮挡；无按钮时停在 `(1715, 114)`
+- 复刻 1360×760 窄插件页：右上被内容占用时自动下移避让，落点无遮挡；另验证拖到正文上松手会吸到最近空白处
+- 无头 Chrome 实测 1400×800、80px 眼徽：回复弹幕右缘 `1264px`、眼徽左缘 `1278px`，间距正好 `14px`，垂直居中，尾巴 `right:-8px` / 右边与上边描边 `5px`
+- 未做真实 DSH 窗口实拍（CUA 授权超时）：`client.js` 改动后需整页刷新（仅皮肤改动，不必重开客户端）
+
+## 注意
+
+- `cordis.patch.yml` 是 bundle patch，改完需**重启 DSH** 才能重新读取预设声明；`toolgate.js` / `index.js` 也建议一并重启
+- 当前验证的是 0.3.0-rc.2 的 `tools` 服务接口（`getAll(scope)`），旧版分支保留但未在本机旧版 DSH 上实测
+
+---
+
 # 更新说明 · v1.2.4
 
 - 基线：v1.2.3 · 日期：2026-11-30

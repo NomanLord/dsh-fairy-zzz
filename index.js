@@ -1385,7 +1385,8 @@ ctx.effect(() =>
       let definitions = []
       try {
         const service = typeof ctx.get === 'function' ? ctx.get('tools') : null
-        if (service && typeof service.definitions === 'function') definitions = service.definitions()
+        if (service && typeof service.getAll === 'function') definitions = service.getAll()
+        else if (service && typeof service.definitions === 'function') definitions = service.definitions()
       } catch {
         /* 没有 tools 服务（理论上不会）：给空清单，UI 会提示 */
       }

@@ -199,10 +199,77 @@
             config:
               fetch: true
               searchTimeoutMs: 60000
+          - id: tool-cordis
+            name: '@deepseek-ai/dsh-tool-cordis'
+            disabled: !!js |-
+              (() => {
+                try {
+                  const mod = process.getBuiltinModule('node:module');
+                  const bases = [];
+                  try { if (typeof baseUrl === 'string' && baseUrl) bases.push(baseUrl); } catch {}
+                  try { if (typeof ctx?.baseUrl === 'string' && ctx.baseUrl) bases.push(ctx.baseUrl); } catch {}
+                  try { const r = typeof ctx?.get === 'function' ? ctx.get('root') : undefined; if (typeof r?.baseUrl === 'string' && r.baseUrl) bases.push(r.baseUrl); } catch {}
+                  if (typeof process.argv[1] === 'string' && process.argv[1]) bases.push(process.argv[1]);
+                  for (const b of bases) {
+                    try {
+                      const r = mod.createRequire(b);
+                      try { r.resolve('@deepseek-ai/dsh-tool-cordis/package.json'); return false; } catch {}
+                      try { r.resolve('@deepseek-ai/dsh-tool-cordis'); return false; } catch {}
+                    } catch {}
+                  }
+                  return true;
+                } catch {
+                  return true;
+                }
+              })()
           - id: present
             name: '@deepseek-ai/dsh-tool-present'
           - id: tool-office
             name: '@deepseek-ai/dsh-tool-office'
+            disabled: !!js |-
+              (() => {
+                try {
+                  const mod = process.getBuiltinModule('node:module');
+                  const bases = [];
+                  try { if (typeof baseUrl === 'string' && baseUrl) bases.push(baseUrl); } catch {}
+                  try { if (typeof ctx?.baseUrl === 'string' && ctx.baseUrl) bases.push(ctx.baseUrl); } catch {}
+                  try { const r = typeof ctx?.get === 'function' ? ctx.get('root') : undefined; if (typeof r?.baseUrl === 'string' && r.baseUrl) bases.push(r.baseUrl); } catch {}
+                  if (typeof process.argv[1] === 'string' && process.argv[1]) bases.push(process.argv[1]);
+                  for (const b of bases) {
+                    try {
+                      const r = mod.createRequire(b);
+                      try { r.resolve('@deepseek-ai/dsh-tool-office/package.json'); return false; } catch {}
+                      try { r.resolve('@deepseek-ai/dsh-tool-office'); return false; } catch {}
+                    } catch {}
+                  }
+                  return true;
+                } catch {
+                  return true;
+                }
+              })()
+          - id: tool-document
+            name: '@deepseek-ai/dsh-tool-document'
+            disabled: !!js |-
+              (() => {
+                try {
+                  const mod = process.getBuiltinModule('node:module');
+                  const bases = [];
+                  try { if (typeof baseUrl === 'string' && baseUrl) bases.push(baseUrl); } catch {}
+                  try { if (typeof ctx?.baseUrl === 'string' && ctx.baseUrl) bases.push(ctx.baseUrl); } catch {}
+                  try { const r = typeof ctx?.get === 'function' ? ctx.get('root') : undefined; if (typeof r?.baseUrl === 'string' && r.baseUrl) bases.push(r.baseUrl); } catch {}
+                  if (typeof process.argv[1] === 'string' && process.argv[1]) bases.push(process.argv[1]);
+                  for (const b of bases) {
+                    try {
+                      const r = mod.createRequire(b);
+                      try { r.resolve('@deepseek-ai/dsh-tool-document/package.json'); return false; } catch {}
+                      try { r.resolve('@deepseek-ai/dsh-tool-document'); return false; } catch {}
+                    } catch {}
+                  }
+                  return true;
+                } catch {
+                  return true;
+                }
+              })()
           - id: tool-plugin-manager
             name: '@deepseek-ai/dsh-plugin-manager/tools'
             disabled: !!js "!ctx.get('profileContext')"
