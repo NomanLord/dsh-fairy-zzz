@@ -1,3 +1,51 @@
+# 更新说明 · v1.2.6
+
+- 基线：v1.2.5 · 日期：2026-12-28
+- 改动文件：`client.js`、`index.js`、`cordis.patch.yml`、`presets/fairy-mode.patch.yml`、`package.json`、`README.md`、`CHANGELOG.md`
+- 触发：主人「语音语速设置为 1.0，并将新的预设一起保存到 git 然后同步一版插件市场」；本版同时收拢 2026-12-07 起本地未发布的层级/自启改动，以及回复摘要气泡的 18 字宽度设定
+
+## 一、语音语速 1.0 与引擎预热
+
+| # | 内容 | 落地 |
+|---|---|---|
+| 1 | 语速锁定默认 1.0 | `index.js` 的 `TTS_SPEED_DEFAULT` 与 `tools/fairy-say.ps1` 的 `-Speed` 默认值均为 `1.0`（1.2.4 起）；运行插件目录写入 `voice-speed.txt` = `1.0` 显式覆盖，`/fairy-zzz/health` 的 `speed` 为 `1` |
+| 2 | 引擎开机自启 | `apply()` 末尾调 `scheduleEngineAutostart()`，启动约 4 秒后复用 `ensureEngine()` 预热本地 GPT-SoVITS；已在 9800 端口运行时直接复用。引擎目录无效时只写 `cache/voice-start.log`，不影响皮肤与开屏 |
+| 3 | 自启开关 | 插件目录 `voice-autostart.txt` 写 `0` / `off` / `false` 或设 `FAIRY_VOICE_AUTOSTART=0` 可关；`/fairy-zzz/health` 返回 `engineAutostart` |
+
+## 二、新的 Fairy 预设
+
+| # | 内容 | 落地 |
+|---|---|---|
+| 1 | 计划模式规则收进人设 | `cordis.patch.yml` 与 `presets/fairy-mode.patch.yml` 的 Fairy 人设加入中文计划模式规则：只读勘察、不执行未批准计划、规划阶段不用 `todo_write`、经 `exit_plan_mode` 提交完整计划 |
+| 2 | 精简 plan-mode 段 | 宿主 `dsh-plan-mode` 的英文长段改为一句中文指针，详细规则由人设承载，避免两处重复 |
+| 3 | 移除已下线的 workflow 行 | 当前 DSH 0.4 已没有 `@deepseek-ai/dsh-workflow-ptc` / `@deepseek-ai/dsh-tool-workflow`，整组加载会让「Fairy 模式」显示加载失败。两份预设同步删除 `workflowEngine` 隔离与 `workflow-ptc` / `tool-workflow` 两行 |
+| 4 | 保留 DSH 0.3 自动探测 | v1.2.5 的 `tool-cordis` / `tool-office` / `tool-document` 自动探测原样保留，旧版宿主仍可用 |
+| 5 | 主补丁与独立版同步 | `cordis.patch.yml` 与 `presets/fairy-mode.patch.yml` 同步修改 |
+
+## 三、回复摘要气泡一行 18 个汉字
+
+| # | 内容 | 落地 |
+|---|---|---|
+| 1 | 宽度 | `.fz3-say` 由 `max-width:240px` 改为 `box-sizing:border-box;max-width:calc(18em + 37px)` |
+| 2 | 计算 | 字号 12.5px 的全角字宽 12.5px，18em = 225px；加左右 padding 13×2、5px 边框 5×2、1px 取整余量 = 262px，内容盒 226px 刚好容纳 18 个汉字，第 19 个字换行 |
+| 3 | 目的 | 旧宽度内容盒约 204px（仅 16 字/行），宽度放开后行数更少，气泡不会被竖向撑长；实测 100 字摘要为 6 行、高 140.5px |
+
+## 四、2026-12-07 本地改动一并入库
+
+| # | 内容 | 落地 |
+|---|---|---|
+| 1 | 眼徽层级 | 停靠阶段 `.fz3-layer[data-z="low"]{z-index:20}`，高于正文（最高 2）和输入区提示（10），低于宿主面板菜单 70 / 悬浮卡片 100 / 对话遮罩 1000 / Toast 1100；问好与 1.25s 淡出期间保持 9000，淡出后延迟 1400ms 才降级 |
+| 2 | Toast 按键文字 | `[class*="_toast_"] button` 的颜色交还宿主 `--dsw-alias-toast-action`，修复浅色下 Toast 操作键被全站 chat-tone 刷成近底色而看不见 |
+
+## 验证
+
+- `node --check`：`client.js`、`index.js`、`toolgate.js`、`tool-sets.js` 通过
+- `node test/tool-sets.test.mjs`、`node test/voice-narration.test.mjs`：全过
+- `cordis.patch.yml` / `presets/fairy-mode.patch.yml` YAML 解析通过，两份预设的新增行一致；运行时加载待装包后验证
+- 无头 Chromium 实测 18 字换行：内容盒 226px，18 字一行、第 19 字换行，100 字 6 行、高 140.5px
+
+---
+
 # 更新说明 · v1.2.5
 
 - 基线：v1.2.4 · 日期：2026-12-28

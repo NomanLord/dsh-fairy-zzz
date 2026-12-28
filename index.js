@@ -359,6 +359,14 @@ function greetLog(line) {
   } catch {}
 }
 
+/* 语音引擎自启记录：排查「开机没把引擎拉起来」时看 cache/voice-start.log */
+function voiceLog(line) {
+  try {
+    mkdirSync(CACHE, { recursive: true })
+    appendFileSync(join(CACHE, 'voice-start.log'), new Date().toISOString() + ' ' + line + '\n', 'utf8')
+  } catch {}
+}
+
 async function engineState() {
   try {
     const res = await fetch(`http://127.0.0.1:${TTS_PORT}/health`, { signal: AbortSignal.timeout(1500) })
@@ -415,6 +423,47 @@ function ensureEngine() {
     })
   }
   return enginePromise
+}
+
+/* ———————————————— 语音引擎开机自启 ————————————————
+   2026-12-07 主人要求：DSH 一启动就把本地 GPT-SoVITS 引擎拉起来，不等第一次合成。
+   - 引擎目录无效（缺 fairy_server.py / python / GPT-SoVITS）时只记一行日志，不报错；
+   - 延迟 4 秒再拉，先让宿主自己的启动流程走完，不跟开屏抢 CPU；
+   - 引擎已经在 127.0.0.1:9800 上跑（上次 DSH 退出后没死）时 ensureEngine 直接返回，不会起第二份；
+   - 想关掉：插件目录放 voice-autostart.txt 写 0 / off / false，或设 FAIRY_VOICE_AUTOSTART=0。
+     改完要重启一次 DSH。 */
+const AUTOSTART_HINT = join(HERE, 'voice-autostart.txt')
+const ENGINE_AUTOSTART_DELAY = 4000
+
+function autoStartEnabled() {
+  if (process.env.FAIRY_VOICE_AUTOSTART === '0') return false
+  try {
+    const raw = readFileSync(AUTOSTART_HINT, 'utf8').trim().toLowerCase()
+    if (raw === '0' || raw === 'off' || raw === 'false') return false
+  } catch {}
+  return true
+}
+
+function scheduleEngineAutostart() {
+  if (!autoStartEnabled()) {
+    voiceLog('autostart disabled by voice-autostart.txt / FAIRY_VOICE_AUTOSTART')
+    return
+  }
+  const timer = setTimeout(() => {
+    syncVoiceHome()
+    const info = inspectVoiceDir(TTS_DIR)
+    if (!info.ok) {
+      voiceLog('autostart skipped: ' + (info.reason || '还没有指定语音引擎目录'))
+      return
+    }
+    voiceLog('autostart start: ' + TTS_DIR)
+    ensureEngine()
+      .then(() => voiceLog('autostart ready: ' + TTS_DIR))
+      .catch((cause) => voiceLog('autostart failed: ' + String(cause?.message ?? cause)))
+  }, ENGINE_AUTOSTART_DELAY)
+  try {
+    timer.unref?.()
+  } catch {}
 }
 
 async function stopEngine() {
@@ -1049,6 +1098,9 @@ export function apply(ctx) {
     startupTimer.unref?.()
   } catch {}
 
+  /* 引擎自启：DSH 启动时就把嗓子预热好，第一次朗读不用等 20 秒装载。 */
+  scheduleEngineAutostart()
+
   ctx.effect(() =>
     webServer.register({
       kind: 'prefix',
@@ -1080,6 +1132,7 @@ export function apply(ctx) {
           engineError: engine.error,
           engineHome: TTS_DIR,
           engineManaged: Boolean(engineChild),
+          engineAutostart: autoStartEnabled(),
           voiceHome: inspectVoiceDir(TTS_DIR),
           voice: 'Fairy · Ⅲ',
           speed: readSpeed(),

@@ -161,6 +161,8 @@ pnpm install --no-frozen-lockfile    # 把 tgz 的 integrity 写进 pnpm-lock.ya
 > 这一版预设自带工具插件，所以升级 DSH 后请顺带确认一下「Fairy 模式」还在正常激活：工具插件缺件会让整组加载失败。
 
 > 从 1.2.5 起工具链兼容 DSH 0.3.0：自动探测 `tool-cordis` / `tool-document` / `tool-office`，工具链闸门也改用 `ctx.tools.getAll()`。
+>
+> 从 1.2.6 起计划模式规则收进 Fairy 人设（中文）：只读勘察、不执行未批准的计划、经 `exit_plan_mode` 提交。DSH 0.4 已下线的 `workflow-ptc` / `tool-workflow` 行及 `workflowEngine` 隔离同步移除，主补丁与独立版保持一致；语音引擎默认随 DSH 启动预热（约 4 秒后），默认语速 1.0。
 
 `presets/fairy-mode.patch.yml` 是同一份内容的**独立版**，留给「只想用人设、不装皮肤」的人单独合并进 profile patch；
 它用到 `dsh-claude-preset/compaction`，所以单独用时 profile 里也得装着 `dsh-claude-preset`。
@@ -259,6 +261,16 @@ Fairy 会话每次请求都要重发一整套工具 schema（实测这套环境�
 | `FAIRY_CACHE_DIR` | `<插件目录>/cache` | 合成语音与磁盘缓存位置 |
 
 引擎日志写在引擎目录下的 `server.log`。CPU 加载约 20s，加载完成前设置面板显示「启动中」。
+
+### 开机自启（默认开，2026-12-07）
+
+DSH 启动约 4 秒后，插件自己把引擎拉起来（走的就是设置页「启动引擎」那条 `ensureEngine()`），
+第一次朗读不用再等 20 秒装载。引擎已经在 `127.0.0.1:9800` 上跑着时直接复用，不会起第二份；
+引擎目录无效时只写一行日志，不影响皮肤、开屏与问候。
+
+- 自启日志：`<插件目录>/cache/voice-start.log`
+- 关掉：在插件目录放 `voice-autostart.txt` 写入 `0`（或 `off` / `false`），或设置环境变量 `FAIRY_VOICE_AUTOSTART=0`；改完重启一次 DSH
+- 手动启停不受影响：设置 → Fairy → 启动引擎 / 停止引擎
 
 ### 语音队列（`tools/fairy-say.ps1`）
 
@@ -473,7 +485,7 @@ pnpm install --no-frozen-lockfile    # records the tgz integrity in pnpm-lock.ya
 
 > **Upgrading from older versions**: from 1.0.0 the package name changed from `@local/dsh-fairy-zzz` to `dsh-fairy-zzz` (so it can be listed and installed from npm). Change `name: '@local/dsh-fairy-zzz'` to `name: 'dsh-fairy-zzz'` in your profile patch, and move the plugin directory from `node_modules\@local\dsh-fairy-zzz` to `node_modules\dsh-fairy-zzz`.
 
-> The plugin's own `cordis.patch.yml` also inserts `preset-fairy`, a "Fairy mode" agent preset that combines the persona (snarky AI tone, addresses you as "Master") with a full toolchain: file, shell, web, schedule, goal, delegation, and compaction plugins, following the `preset-claude-code` list from `dsh-claude-preset` without its `claude-code-prompt` row (that row and `persona` both own `deployment:persona-prefix`, and duplicate registration in one preset scope fails activation). Because the preset now mounts those plugins itself, re-check that "Fairy 模式" still activates after a DSH upgrade — a missing tool package fails the whole preset. Since 1.2.5 the toolchain auto-detects `tool-cordis` / `tool-document` / `tool-office`, and the tool gate uses `ctx.tools.getAll()`, so it runs on DSH 0.2.2 and 0.3.0. After installing the plugin and restarting DSH, "Fairy 模式" shows up in the new-session mode picker. `presets/fairy-mode.patch.yml` is the standalone copy for people who want the preset without the skin; it references `dsh-claude-preset/compaction`, so install that bundle too when using it alone. If you previously added `preset-fairy` by hand, remove the old block to avoid two presets with the same name.
+> The plugin's own `cordis.patch.yml` also inserts `preset-fairy`, a "Fairy mode" agent preset that combines the persona (snarky AI tone, addresses you as "Master") with a full toolchain: file, shell, web, schedule, goal, delegation, and compaction plugins, following the `preset-claude-code` list from `dsh-claude-preset` without its `claude-code-prompt` row (that row and `persona` both own `deployment:persona-prefix`, and duplicate registration in one preset scope fails activation). Because the preset now mounts those plugins itself, re-check that "Fairy 模式" still activates after a DSH upgrade — a missing tool package fails the whole preset. Since 1.2.5 the toolchain auto-detects `tool-cordis` / `tool-document` / `tool-office`, and the tool gate uses `ctx.tools.getAll()`, so it runs on DSH 0.2.2 and 0.3.0. Since 1.2.6 the plan-mode rules live in the Fairy persona (in Chinese: read-only exploration, no execution before approval, submit plans through `exit_plan_mode`); the retired `workflow-ptc` / `tool-workflow` rows and `workflowEngine` isolation are removed from both preset copies, the voice engine autostarts about 4 seconds after DSH, and the default speaking speed is 1.0. After installing the plugin and restarting DSH, "Fairy 模式" shows up in the new-session mode picker. `presets/fairy-mode.patch.yml` is the standalone copy for people who want the preset without the skin; it references `dsh-claude-preset/compaction`, so install that bundle too when using it alone. If you previously added `preset-fairy` by hand, remove the old block to avoid two presets with the same name.
 
 ## Fonts (optional)
 

@@ -1282,6 +1282,14 @@ body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opa
   background-image:linear-gradient(rgba(120,150,255,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(120,150,255,.05) 1px,transparent 1px);
   background-size:48px 48px,48px 48px;mask-image:radial-gradient(120% 120% at 50% 30%,#000 40%,transparent 100%)}
 .fz3-layer{position:fixed;inset:0;z-index:9000;pointer-events:none;font-family:var(--fz3-font);color:var(--fz3-text);-webkit-font-smoothing:antialiased}
+/* 停靠阶段的层级（2026-12-07）——
+   宿主自己的浮动窗口排在 70 / 100 / 1000 / 1100 这几档：
+   面板内菜单 70、悬浮卡片 100、对话遮罩 1000、菜单浮层与 Toast 1100。
+   眼徽这一整层原来固定 9000，聊天区里展开的窗口全被压在它下面、点不到。
+   停靠时整层降到 20：高于正文（宿主正文最高 2）与输入区提示（10），
+   低于上面每一档窗口 —— 正好是「文字回复区的上一层」。
+   问好阶段不降级（走 data-z="high"），开屏仍要盖住一切。 */
+.fz3-layer[data-z="low"]{z-index:20}
 .fz3-screen{position:absolute;inset:0;pointer-events:none;transition:opacity 1.25s ease,filter 1.25s ease;overflow:hidden;background:#000}
 /* 只有在问好阶段这一层才接收点击；其余时候整层放行，
    否则宿主的弹窗、插件面板、命令面板会被这层透明遮罩吞掉点击 */
@@ -1418,7 +1426,11 @@ body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opa
   position:fixed;z-index:9003;
   left:calc(var(--fz3-dock-x) - var(--fz3-dock-size) / 2 - 14px);
   top:var(--fz3-dock-y);transform:translate(-100%,-50%);
-  max-width:240px;padding:9px 13px;border-radius:14px;
+  /* 2026-12-28 主人要求：回复总结气泡一行按 18 个汉字收口（不要再窄——行数变多
+     会把气泡竖向撑长、超出窗口）。border-box 下：字号 12.5px 的全角字宽
+     12.5px，18em = 225px；加左右 padding 13×2、5px 边框 5×2，再留 1px
+     取整余量，内容盒 226px 刚好容纳 18 个字，第 19 个字必然换行。 */
+  box-sizing:border-box;max-width:calc(18em + 37px);padding:9px 13px;border-radius:14px;
   background:#000;border:1px solid rgba(255,255,255,.16);
   box-shadow:0 12px 30px rgba(0,0,0,.55);
   color:#fff;font-family:"SDK_JP_Web",var(--fz3-font);font-weight:700;
@@ -3621,6 +3633,33 @@ html[data-fz3-theme] body button[class*="PoE2lq_"][class*="_switch"][aria-checke
   background:var(--fz3-ui-switch-thumb-on)!important;
 }
 
+/* ============================================================
+   宿主 Toast 里的按键文字（2026-12-03）
+   ------------------------------------------------------------
+   现象：侧栏归档会话后弹出的 Toast「会话已归档，可 撤销 或 筛选已归档会话」，
+   「可」「或」都在，两个按键的位置却是空的。
+
+   原因是两层叠出来的：
+   1. 宿主的 Toast 不管浅色深色都用**深底**：背景取 --dsw-alias-toast-bg，
+      浅色下是 neutral-bluish-800 = #353638；按键文字本该取
+      --dsw-alias-toast-action（#7aaaff 亮蓝）。
+   2. 皮肤末尾 __TEMP_CHAT_TONE__ 的 button,button *{color:var(--ct-key)
+      !important} 是**全站**生效的，浅色下 --ct-key = #333333，把按键文字
+      也刷成了 #333333。#333333 压在 #353638 上只差 2~3 级亮度（截图实测
+      51,51,51 对 53,54,56），肉眼看就是「按键空了」。
+
+   修法只针对 Toast：把按键文字交还给宿主自己的 toast-action 令牌，其它按钮
+   （工具行标题、侧栏按钮的灰阶）一个都不动。选择器按 CSS Module 的语义片段
+   _toast_ 认，哈希换代也不影响；深色主题下两边取同一个值，等于没改。
+   ============================================================ */
+[class*="_toast_"] button,
+[class*="_toast_"] button *,
+[class*="_toast_"] [role="button"],
+[class*="_toast_"] [role="button"] *{
+  color:var(--dsw-alias-toast-action,#7aaaff)!important;
+  -webkit-text-fill-color:currentColor!important;
+}
+
 `
 
     /* ------------------------------------------------------------------ *
@@ -5290,6 +5329,24 @@ html[data-fz3-theme] body button[class*="PoE2lq_"][class*="_switch"][aria-checke
         return () => { alive = false }
       }, [])
 
+      /* 层级降级（2026-12-07）：开屏层要淡出 1.25s，这段过渡里它必须还在最上面，
+         淡完再把整层交给「正文之上、宿主浮层之下」那一档。直接在 CSS 里
+         按 phase 切 z-index 会硬切：黑色开屏层瞬间掉到界面下面，像被剪掉。
+         这里只记「刚离开问好」，用 1400ms 兜住 1.25s 的淡出（多留一点余量）。 */
+      const [lowZ, setLowZ] = useState(true)
+      const wasGreet = useRef(false)
+      useEffect(() => {
+        if (phase === 'greet') {
+          wasGreet.current = true
+          setLowZ(false)
+          return undefined
+        }
+        if (!wasGreet.current) return undefined
+        wasGreet.current = false
+        const timer = window.setTimeout(() => setLowZ(true), 1400)
+        return () => window.clearTimeout(timer)
+      }, [phase])
+
       /* 运行态情绪：宿主 /fairy-zzz/mood 轮询（idle / thinking / working / done） */
       const [mood, setMood] = useState('idle')
 
@@ -6243,7 +6300,7 @@ html[data-fz3-theme] body button[class*="PoE2lq_"][class*="_switch"][aria-checke
 
       return h(
         'div',
-        { ref: layerRef, className: 'fz3-layer', 'data-phase': phase, 'data-mood': mood, 'data-drag': dragOn ? '1' : '0', 'data-dragging': dragging ? '1' : '0' },
+        { ref: layerRef, className: 'fz3-layer', 'data-phase': phase, 'data-z': lowZ ? 'low' : 'high', 'data-mood': mood, 'data-drag': dragOn ? '1' : '0', 'data-dragging': dragging ? '1' : '0' },
         h(
           'div',
           { className: 'fz3-screen', onClick: needTap ? retryVoice : undefined },
