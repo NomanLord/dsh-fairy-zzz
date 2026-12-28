@@ -1429,8 +1429,12 @@ body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opa
   /* 2026-12-28 主人要求：回复总结气泡一行按 18 个汉字收口（不要再窄——行数变多
      会把气泡竖向撑长、超出窗口）。border-box 下：字号 12.5px 的全角字宽
      12.5px，18em = 225px；加左右 padding 13×2、5px 边框 5×2，再留 1px
-     取整余量，内容盒 226px 刚好容纳 18 个字，第 19 个字必然换行。 */
-  box-sizing:border-box;max-width:calc(18em + 37px);padding:9px 13px;border-radius:14px;
+     取整余量，内容盒 226px 刚好容纳 18 个字，第 19 个字必然换行。
+     注意宽度不能只写 max-width：气泡用 left 钉在右侧再 translateX(-100%)，
+     position:fixed 的自动宽度会被「left 到视口右缘」的可用宽度卡成约
+     128px，一行只剩 6~7 个字；width:max-content 先按整段文字量宽，再由
+     max-width 收口到 262px。 */
+  box-sizing:border-box;width:max-content;max-width:calc(18em + 37px);padding:9px 13px;border-radius:14px;
   background:#000;border:1px solid rgba(255,255,255,.16);
   box-shadow:0 12px 30px rgba(0,0,0,.55);
   color:#fff;font-family:"SDK_JP_Web",var(--fz3-font);font-weight:700;
